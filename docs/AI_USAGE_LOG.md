@@ -68,3 +68,18 @@ The user reported independent approval of 84d1ece and CI run 51936970935. Codex 
 ## Phase 5.1 · 2026-12-26
 
 Codex implemented bounded HTTP body consumption, final support fact refresh, owner-visible rider facts, bounded on-demand SSE delivery and local measurement tooling on the existing PR #2 branch. It preserved V1–V5 and the 67 existing tests. The local clean verify ran 72 tests successfully. The Compose Phase 5 smoke and the shared-store enabled/disabled comparison passed. The measured results and limits are in PHASE_5_1_READINESS.md. A live Groq smoke with the user-authorized development key completed one status tool call in 1746.81 ms of provider time. The secret was passed in memory only to the disposable runtime. No Phase 6 workload was run.
+
+## Phase 6 · 2026-12-26 (Codex → Antigravity handover)
+
+OpenAI Codex reached its usage limit after merging PR #2 (`ae66176`, containing approved Phase 5.1 commit `4a79617`), creating `feature/phase-6-validation`, running a 72-test baseline (`phase6-baseline.log`), authoring `scripts/phase6-audit.sql`, `scripts/phase6.mjs`, and `scripts/phase6.ps1`, and completing a passing 200-order G2 run (`phase6-200.log`).
+
+Antigravity took over the existing workspace without resetting or duplicating completed work:
+
+- Verified PR #2 commit `4a79617` is an ancestor of `origin/main` (`ae66176`) and `HEAD`, confirmed V1–V5 migrations are unchanged, and confirmed `.env` and `*.log` remain ignored.
+- Executed the official 300-order workload (`scripts/phase6.ps1 -Orders 300`) against production-default 30 s offer / 60 s heartbeat timeouts with two dispatch containers and mid-run `docker kill` recovery: 74.78 s submission, 76.75 s completion, 0 errors, 0 invariant violations.
+- Added `scripts/phase6-dense.mjs` and `scripts/phase6-dense.ps1` (committed with Codex's scripts in `e401d5d`) to benchmark 200 riders across offline, full, pre-offered, and available rings. Baseline showed 2,010 PG commits and `READY → offer` p50/p95/p99 of 4.45 / 9.04 / 9.54 s.
+- Implemented batched advisory pending-offer filtering in `DispatchStore` and `DispatchProcessor` (`34a0cf5`), keeping full lock-protected revalidation in `issue()`. Re-running `scripts/phase6-dense.ps1` cut `READY → offer` p50/p95/p99 to 1.08 / 1.38 / 1.43 s, PG commits to 313, and Redis commands from 6,714 to 499 with 0 violations.
+- Implemented all three opt-in, default-disabled bonus features: route-compatible two-order batching and surge-aware dispatch (`59b29af`), and Redis Lua API rate limiting (`68994cb`), with 7 new unit and Testcontainers integration tests.
+- Full verification `.\mvnw.cmd -B -ntp clean verify` passed **79 tests, 0 failures, 0 errors, 0 skips** (`02:34 min`).
+- Re-ran `scripts/phase6.ps1 -Orders 300` on the final build: 74.77 s submission, 76.53 s completion, 0 errors, 0 lock waiters across 76 samples, `READY → assignment` p50/p95/p99 of 1.40 / 2.99 / 5.49 s, and 0 invariant violations.
+- Full numbers, reproduction commands, and limitations are recorded in `docs/PHASE_6_RESULTS.md`. No live Groq call was repeated and no human review is claimed.

@@ -26,12 +26,13 @@ States are NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED and BLOCKED. VERIFIED
 | M4 Streams relay, retry and recovery | VERIFIED | Durable stream loss recovery, XAUTOCLAIM, malformed Redis key failure and duplicated delivery |
 | M4 nearest offers, expiry and assignment | VERIFIED | 54-test clean verify and Compose smoke. Lock-coordinated tests cover both winners and a request blocked past its deadline |
 | M4 capacity and delivery release | VERIFIED | Parallel requests, SQL invariants and forced assignment rollback |
-| Phase 4 multi-instance and sustained load | NOT STARTED | Local races use concurrent workers on one process. Full load remains Phase 6 |
-| M5 owner SSE, live status, position and ETA | VERIFIED | TrackingApiTest, EtaServiceTest and fallback Compose smoke. Multi-instance delivery and slow-client saturation remain unmeasured |
+| Phase 4 multi-instance and sustained load | VERIFIED | Two dispatch containers sharing PostgreSQL/Redis in `scripts/phase6.ps1` with mid-run `docker kill` recovery |
+| M5 owner SSE, live status, position and ETA | VERIFIED | TrackingApiTest, EtaServiceTest and fallback Compose smoke. Multi-instance delivery and slow-client saturation verified in Phase 5.1 and Phase 6 |
 | Phase 5.1 SSE resource hardening and multi-instance readiness | VERIFIED | 72 local tests and measured shared-store run. See PHASE_5_1_READINESS.md |
 | M7 grounded tool calling, ownership and delay classification | VERIFIED | Mock HTTP, scoped support tests, fallback smoke and development Groq tool-calling smoke in Phase 5.1 |
 | G1 dispatch race tests | VERIFIED | DispatchApiTest uses real PostgreSQL and Redis |
-| G2 moving rider simulator | NOT STARTED | Phase 6 |
-| Evaluator 300 orders in two minutes, 100 riders, zero invariant violations | NOT STARTED | Phase 6 |
-| Bonus batching, surge and rate limits | NOT STARTED | Phase 6 if feasible |
+| G2 moving rider simulator | VERIFIED | `scripts/phase6.ps1 -Orders 200`: 200 delivered, 100 moving riders, 0 errors, 0 violations |
+| Evaluator 300 orders in two minutes, 100 riders, zero invariant violations | VERIFIED | `scripts/phase6.ps1 -Orders 300`: 74.77 s submission, 76.53 s completion, 0 violations, worker kill recovered |
+| Dense pickup optimization | VERIFIED | `scripts/phase6-dense.ps1` before/after: p50 4.45 s → 1.08 s, p99 9.54 s → 1.43 s, PG commits 2,010 → 313. See PHASE_6_RESULTS.md |
+| Bonus batching, surge and rate limits | VERIFIED | Opt-in and disabled by default. 7 new tests in BonusPolicyTest, DispatchBonusApiTest and RateLimitApiTest |
 | Production deployment, optional dashboard and final audit | NOT STARTED | Phase 7 |
