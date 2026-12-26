@@ -15,16 +15,21 @@ class DispatchProcessor {
     private final RiderDiscovery discovery;
     private final LocationService locations;
     private final DispatchSettings settings;
+    private final DispatchBonusSettings bonus;
+    private final LocationSettings locationSettings;
     private final TransactionTemplate tx;
     private final MeterRegistry metrics;
 
     DispatchProcessor(DispatchStore store, OrderRepository orders, RiderDiscovery discovery, LocationService locations,
-                      DispatchSettings settings, TransactionTemplate tx, MeterRegistry metrics) {
+                      DispatchSettings settings, DispatchBonusSettings bonus, LocationSettings locationSettings,
+                      TransactionTemplate tx, MeterRegistry metrics) {
         this.store = store;
         this.orders = orders;
         this.discovery = discovery;
         this.locations = locations;
         this.settings = settings;
+        this.bonus = bonus;
+        this.locationSettings = locationSettings;
         this.tx = tx;
         this.metrics = metrics;
     }
@@ -46,17 +51,41 @@ class DispatchProcessor {
             return;
         }
         var attempted = new HashSet<>(store.attempted(job));
+        var pendingByRider = store.pendingCounts(candidates.stream().map(RiderCandidate::riderId).toList());
+        if (bonus.surgeEnabled() && !candidates.isEmpty()) {
+            int demand = store.waitingDemandNear(order.pickupLat(), order.pickupLng(), locationSettings.searchRadiusKm());
+            int availableSupply = (int) candidates.stream()
+                    .filter(c -> !attempted.contains(c.riderId()))
+                    .filter(c -> c.activeAssignments() + pendingByRider.getOrDefault(c.riderId(), 0) < c.capacity())
+                    .count();
+            var surge = SurgePolicy.evaluate(demand, availableSupply,
+                    bonus.surgeRatioThreshold(), bonus.surgeMaxMultiplier());
+            if (surge.active()) {
+                metrics.counter("tomato.dispatch.surge.active").increment();
+                metrics.summary("tomato.dispatch.surge.multiplier").record(surge.multiplier());
+                candidates = SurgePolicy.rank(candidates, pendingByRider, surge, bonus.surgeCapacityWeightKm());
+            }
+        }
+        int filtered = 0;
         for (RiderCandidate candidate : candidates) {
             if (attempted.contains(candidate.riderId())) continue;
+            if (candidate.activeAssignments() + pendingByRider.getOrDefault(candidate.riderId(), 0) >= candidate.capacity()) {
+                filtered++;
+                continue;
+            }
             try {
                 var result = tx.execute(status -> issue(job, candidate.riderId()));
-                if (result == Issue.CREATED) metrics.counter("tomato.dispatch.offer.created").increment();
+                if (result == Issue.CREATED) {
+                    if (filtered > 0) metrics.counter("tomato.dispatch.pending.filtered").increment(filtered);
+                    metrics.counter("tomato.dispatch.offer.created").increment();
+                }
                 if (result != Issue.TRY_NEXT) return;
             } catch (ResponseStatusException ex) {
                 finish(job, "LOCATION_UNAVAILABLE", false);
                 return;
             }
         }
+        if (filtered > 0) metrics.counter("tomato.dispatch.pending.filtered").increment(filtered);
         finish(job, "AWAITING_RIDER", false);
     }
 
@@ -76,6 +105,15 @@ class DispatchProcessor {
         if (slots.get().active() + store.pending(rider, now) >= slots.get().capacity()) {
             metrics.counter("tomato.dispatch.capacity.rejected").increment();
             return Issue.TRY_NEXT;
+        }
+        if (bonus.batchingEnabled()) {
+            // Check both active assignments and unexpired pending reservations under the rider row lock.
+            var reservedRoutes = store.reservedRoutes(rider, job.order(), now);
+            var candidateRoute = store.orderRoute(job.order()).orElseThrow();
+            if (!RouteBatchPolicy.compatible(reservedRoutes, candidateRoute, bonus)) {
+                metrics.counter("tomato.dispatch.batch.rejected").increment();
+                return Issue.TRY_NEXT;
+            }
         }
         store.issue(job, rider, now, settings.offerSeconds());
         return Issue.CREATED;

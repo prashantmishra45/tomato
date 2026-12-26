@@ -3,12 +3,16 @@ package com.tomatolive.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.tomatolive.common.ApiError;
+import com.tomatolive.common.RateLimitFilter;
+import com.tomatolive.common.RateLimitSettings;
 import com.tomatolive.user.Role;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.*;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -17,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.resource.authentication.*;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.*;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import javax.crypto.SecretKey;
@@ -27,7 +32,7 @@ import java.util.Base64;
 import java.util.UUID;
 
 @Configuration
-@EnableConfigurationProperties(JwtSettings.class)
+@EnableConfigurationProperties({JwtSettings.class, RateLimitSettings.class})
 @SecurityScheme(name = "bearer", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 public class SecurityConfig {
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
@@ -63,13 +68,16 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, ObjectMapper mapper) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, ObjectMapper mapper, RateLimitSettings rateLimits,
+                                 StringRedisTemplate redis, MeterRegistry metrics) throws Exception {
         var roles = new JwtGrantedAuthoritiesConverter();
         roles.setAuthorityPrefix("ROLE_");
         roles.setAuthoritiesClaimName("role");
         var converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(roles);
+        var rateLimitFilter = new RateLimitFilter(rateLimits, redis, mapper, metrics);
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
+            if (rateLimitFilter.rejectAuthFailureIfLimited(req, res)) return;
             res.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
             writeError(mapper, res, HttpStatus.UNAUTHORIZED);
         };
@@ -96,6 +104,7 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))
                 .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter))
                         .authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))
+                .addFilterAfter(rateLimitFilter, BearerTokenAuthenticationFilter.class)
                 .build();
     }
 
