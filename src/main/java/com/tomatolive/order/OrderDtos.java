@@ -35,5 +35,7 @@ public final class OrderDtos {
         }
     }
 
+    public record Change(@NotNull OrderStatus status) {}
+
     record Creation(View order, boolean created) {}
 }

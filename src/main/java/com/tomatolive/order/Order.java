@@ -28,6 +28,11 @@ public class Order {
 
     protected Order() {}
 
+    void transition(OrderStatus next) {
+        status = next;
+        updatedAt = Instant.now();
+    }
+
     public UUID id() { return id; }
     public BigDecimal total() { return total; }
     public PaymentStatus paymentStatus() { return paymentStatus; }

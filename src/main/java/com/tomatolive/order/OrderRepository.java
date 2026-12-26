@@ -7,6 +7,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends Repository<Order, UUID> {
+    Optional<Order> findById(UUID id);
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from DeliveryOrder o where o.id = :id")
+    Optional<Order> lockById(UUID id);
+
     Optional<Order> findByCustomerIdAndIdempotencyKey(UUID customer, String key);
 
     @Modifying

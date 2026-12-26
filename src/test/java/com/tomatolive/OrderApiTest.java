@@ -121,4 +121,45 @@ class OrderApiTest extends ApiTestBase {
         assertThat(sql.queryForObject("select count(*) from orders where idempotency_key=?", Integer.class, key)).isOne();
         assertThat(count("order_status_history where order_id=?", id)).isOne();
     }
+
+    private String place() {
+        return create(customer, UUID.randomUUID().toString(), body, 201).get("id").asText();
+    }
+
+    private ResponseEntity<JsonNode> change(String id, String token, String status) {
+        return send(ORDERS + "/" + id + "/status", token, null, "{\"status\":\"" + status + "\"}", null);
+    }
+
+    @Test
+    void restrictsReadsAndUpdates() {
+        String id = place();
+        String path = ORDERS + "/" + id;
+        String admin = admin();
+        for (String token : List.of(customer, kitchen, admin)) get(path, token, 200);
+        for (String token : List.of(other, wrongKitchen, rider)) {
+            get(path, token, 403);
+            check(change(id, token, "CANCELLED"), 403);
+        }
+        get(ORDERS + "/" + UUID.randomUUID(), customer, 404);
+        get(ORDERS + "/bad", customer, 400);
+        check(change(id, wrongKitchen, "ACCEPTED"), 403);
+        check(change(id, customer, "ACCEPTED"), 403);
+        check(change(id, customer, "READY"), 403);
+        check(change(id, admin, "ACCEPTED"), 403);
+        check(change(id, kitchen, "ACCEPTED"), 409);
+        check(change(id, kitchen, "READY"), 409);
+        check(change(id, kitchen, "UNKNOWN"), 400);
+        assertThat(count("order_status_history where order_id=?", id)).isOne();
+    }
+
+    @Test
+    void cancelsPlacedAndRejectsReactivation() {
+        for (String token : List.of(customer, kitchen, admin())) {
+            String id = place();
+            check(change(id, token, "CANCELLED"), 200);
+            check(change(id, token, "CANCELLED"), 409);
+            check(change(id, kitchen, "ACCEPTED"), 409);
+            assertThat(count("order_status_history where order_id=?", id)).isEqualTo(2);
+        }
+    }
 }

@@ -1,6 +1,8 @@
 package com.tomatolive.order;
 
 import com.tomatolive.order.OrderDtos.*;
+import com.tomatolive.auth.AuthDtos.Identity;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -13,6 +15,33 @@ public class OrderService {
 
     public OrderService(OrderRepository orders) {
         this.orders = orders;
+    }
+
+    @Transactional(readOnly = true)
+    public View read(UUID id, Identity caller) {
+        return View.of(authorized(orders.findById(id), caller));
+    }
+
+    @Transactional
+    public View update(UUID id, Identity caller, OrderStatus next) {
+        Order order = authorized(orders.lockById(id), caller);
+        OrderStatus previous = order.status();
+        TransitionPolicy.require(previous, next, order.paymentStatus(), caller.role(), false);
+        order.transition(next);
+        orders.history(id, previous.name(), next.name(), caller.id());
+        return View.of(order);
+    }
+
+    private Order authorized(Optional<Order> found, Identity caller) {
+        Order order = found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        boolean allowed = switch (caller.role()) {
+            case ADMIN -> true;
+            case CUSTOMER -> caller.id().equals(order.customerId());
+            case RESTAURANT -> caller.id().equals(order.restaurantId());
+            case RIDER -> false; // Phase 4 must verify the actual assignment.
+        };
+        if (!allowed) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Order access denied");
+        return order;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
