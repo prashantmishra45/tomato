@@ -22,7 +22,7 @@ class DispatchStore {
     Optional<Job> due(UUID order) {
         return db.query("""
                 select order_id, round from dispatch_jobs where order_id=? and state='WAITING'
-                and next_attempt <= clock_timestamp()
+                and next_attempt <= statement_timestamp()
                 """, (rs, n) -> new Job(rs.getObject(1, UUID.class), rs.getInt(2)), order).stream().findFirst();
     }
 
@@ -41,6 +41,12 @@ class DispatchStore {
     List<UUID> attempted(Job job) {
         return db.queryForList("select rider_id from dispatch_offers where order_id=? and round=?",
                 UUID.class, job.order(), job.round());
+    }
+
+    boolean alreadyOffered(Job job, UUID rider) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from dispatch_offers where order_id=? and round=? and rider_id=?)
+                """, Boolean.class, job.order(), job.round(), rider));
     }
 
     Optional<RiderSlots> lockRider(UUID rider) {
@@ -74,7 +80,7 @@ class DispatchStore {
 
     List<UUID> expired(int limit) {
         return db.queryForList("""
-                select id from dispatch_offers where status='PENDING' and expires_at<=clock_timestamp()
+                select id from dispatch_offers where status='PENDING' and expires_at<=statement_timestamp()
                 order by expires_at,id limit ?
                 """, UUID.class, limit);
     }

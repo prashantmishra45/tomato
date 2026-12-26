@@ -34,12 +34,13 @@ class DispatchProcessor {
         if (due.isEmpty()) return;
         var job = due.get();
         var order = orders.findById(orderId).orElseThrow();
+        if (Math.abs(order.pickupLat()) > 85.05112878) {
+            finish(job, "PICKUP_OUTSIDE_GEO", true);
+            return;
+        }
         List<RiderCandidate> candidates;
         try {
             candidates = discovery.ranked(order.pickupLat(), order.pickupLng());
-        } catch (IllegalArgumentException ex) {
-            finish(job, "PICKUP_OUTSIDE_GEO", true);
-            return;
         } catch (ResponseStatusException ex) {
             finish(job, "LOCATION_UNAVAILABLE", false);
             return;
@@ -48,7 +49,9 @@ class DispatchProcessor {
         for (RiderCandidate candidate : candidates) {
             if (attempted.contains(candidate.riderId())) continue;
             try {
-                if (Boolean.TRUE.equals(tx.execute(status -> issue(job, candidate.riderId())))) return;
+                var result = tx.execute(status -> issue(job, candidate.riderId()));
+                if (result == Issue.CREATED) metrics.counter("tomato.dispatch.offer.created").increment();
+                if (result != Issue.TRY_NEXT) return;
             } catch (ResponseStatusException ex) {
                 finish(job, "LOCATION_UNAVAILABLE", false);
                 return;
@@ -58,21 +61,24 @@ class DispatchProcessor {
     }
 
     // A separate transaction per candidate avoids holding multiple rider locks while searching.
-    private boolean issue(DispatchStore.Job job, UUID rider) {
+    private enum Issue { CREATED, DONE, TRY_NEXT }
+
+    private Issue issue(DispatchStore.Job job, UUID rider) {
         var order = orders.lockById(job.order()).orElseThrow();
-        if (!current(job) || order.status() != OrderStatus.READY) return true;
+        if (!current(job) || order.status() != OrderStatus.READY) return Issue.DONE;
+        if (store.alreadyOffered(job, rider)) return Issue.TRY_NEXT;
         var slots = store.lockRider(rider);
-        if (slots.isEmpty()) return false;
+        if (slots.isEmpty()) return Issue.TRY_NEXT;
         var point = locations.getCurrentLocation(rider);
         if (point.isEmpty() || !point.get().online()
-                || !discovery.withinSearchRadius(order.pickupLat(), order.pickupLng(), point.get())) return false;
+                || !discovery.withinSearchRadius(order.pickupLat(), order.pickupLng(), point.get())) return Issue.TRY_NEXT;
         var now = store.now();
         if (slots.get().active() + store.pending(rider, now) >= slots.get().capacity()) {
             metrics.counter("tomato.dispatch.capacity.rejected").increment();
-            return false;
+            return Issue.TRY_NEXT;
         }
         store.issue(job, rider, now, settings.offerSeconds());
-        return true;
+        return Issue.CREATED;
     }
 
     private boolean current(DispatchStore.Job job) {

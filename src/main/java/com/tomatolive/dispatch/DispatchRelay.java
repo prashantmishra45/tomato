@@ -36,8 +36,8 @@ class DispatchRelay {
         return Boolean.TRUE.equals(tx.execute(status -> {
             // Only the scheduling row is locked here. This transaction never acquires business locks.
             var jobs = store.db.queryForList("""
-                    select order_id from dispatch_jobs where state='WAITING' and next_attempt<=clock_timestamp()
-                    and next_publish<=clock_timestamp() order by next_publish,order_id
+                    select order_id from dispatch_jobs where state='WAITING' and next_attempt<=statement_timestamp()
+                    and next_publish<=statement_timestamp() order by next_publish,order_id
                     limit 1 for update skip locked
                     """, UUID.class);
             if (jobs.isEmpty()) return false;
