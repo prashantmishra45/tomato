@@ -65,6 +65,22 @@ tomato:
     retry-seconds: ${DISPATCH_RETRY_BACKOFF_SECONDS:5}
     expiry-seconds: ${DISPATCH_EXPIRY_CHECK_INTERVAL_SECONDS:1}
     reclaim-seconds: ${DISPATCH_PENDING_RECOVERY_SECONDS:60}
+    bonus:
+      batching-enabled: ${DISPATCH_BATCHING_ENABLED:false}
+      batch-max-pickup-km: ${DISPATCH_BATCH_MAX_PICKUP_KM:1.0}
+      batch-max-dropoff-km: ${DISPATCH_BATCH_MAX_DROPOFF_KM:2.0}
+      batch-max-detour-km: ${DISPATCH_BATCH_MAX_DETOUR_KM:2.5}
+      surge-enabled: ${DISPATCH_SURGE_ENABLED:false}
+      surge-ratio-threshold: ${DISPATCH_SURGE_RATIO_THRESHOLD:1.5}
+      surge-max-multiplier: ${DISPATCH_SURGE_MAX_MULTIPLIER:2.0}
+      surge-capacity-weight-km: ${DISPATCH_SURGE_CAPACITY_WEIGHT_KM:0.75}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:false}
+    window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
+    default-max: ${RATE_LIMIT_DEFAULT_MAX:120}
+    auth-max: ${RATE_LIMIT_AUTH_MAX:30}
+    support-max: ${RATE_LIMIT_SUPPORT_MAX:20}
+    ping-max: ${RATE_LIMIT_PING_MAX:60}
   location:
     offline-timeout-seconds: ${RIDER_OFFLINE_TIMEOUT_SECONDS:60}
     cleanup-interval-seconds: ${RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS:15}

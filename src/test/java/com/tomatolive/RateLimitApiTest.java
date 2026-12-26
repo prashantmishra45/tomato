@@ -1,0 +1,94 @@
+package com.tomatolive;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.*;
+import org.springframework.test.context.TestPropertySource;
+import java.util.UUID;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@TestPropertySource(properties = {
+        "tomato.eval-enabled=true",
+        "tomato.rate-limit.enabled=true",
+        "tomato.rate-limit.window-seconds=60",
+        "tomato.rate-limit.default-max=10",
+        "tomato.rate-limit.auth-max=2",
+        "tomato.rate-limit.support-max=2",
+        "tomato.rate-limit.ping-max=2"
+})
+class RateLimitApiTest extends ApiTestBase {
+    @Autowired StringRedisTemplate redis;
+
+    @BeforeEach
+    void clearLimits() {
+        var keys = redis.keys("tomato:ratelimit:*");
+        if (keys != null && !keys.isEmpty()) redis.delete(keys);
+    }
+
+    private ResponseEntity<JsonNode> ping(UUID id, String token) {
+        var headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(token);
+        return http.postForEntity("/api/riders/" + id + "/location",
+                new HttpEntity<>("{\"lat\":23.3441,\"lng\":85.3096}", headers), JsonNode.class);
+    }
+
+    @Test
+    void enforcesPerUserPingLimitWithStandardHeaders() {
+        var batch = post("/api/eval/actors", """
+                {"riders":2,"customers":0,"restaurants":0,"near":{"lat":23.3441,"lng":85.3096},"rider_capacity":1}
+                """, 200);
+        var r1 = batch.at("/riders/0");
+        var r2 = batch.at("/riders/1");
+        var id1 = UUID.fromString(r1.get("id").asText());
+        var id2 = UUID.fromString(r2.get("id").asText());
+
+        var first = ping(id1, r1.get("token").asText());
+        check(first, 200);
+        assertThat(first.getHeaders().getFirst("X-RateLimit-Limit")).isEqualTo("2");
+        assertThat(first.getHeaders().getFirst("X-RateLimit-Remaining")).isEqualTo("1");
+
+        var second = ping(id1, r1.get("token").asText());
+        check(second, 200);
+        assertThat(second.getHeaders().getFirst("X-RateLimit-Remaining")).isEqualTo("0");
+
+        var blocked = ping(id1, r1.get("token").asText());
+        check(blocked, 429);
+        assertThat(blocked.getHeaders().getFirst("Retry-After")).isNotBlank();
+
+        // Second rider has an independent quota bucket.
+        check(ping(id2, r2.get("token").asText()), 200);
+    }
+
+    @Test
+    void enforcesAuthLimitAndExemptsHealthDocsAndWebhook() {
+        for (int i = 0; i < 2; i++) {
+            var res = http.postForEntity("/api/auth/login",
+                    new HttpEntity<>("{\"email\":\"missing@example.org\",\"password\":\"wrong-password-1\"}", jsonHeaders()),
+                    JsonNode.class);
+            check(res, 401);
+        }
+        var blocked = http.postForEntity("/api/auth/login",
+                new HttpEntity<>("{\"email\":\"missing@example.org\",\"password\":\"wrong-password-1\"}", jsonHeaders()),
+                JsonNode.class);
+        check(blocked, 429);
+
+        // Exempt operational and webhook paths remain unaffected.
+        for (int i = 0; i < 5; i++) {
+            assertThat(http.getForEntity("/actuator/health", JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(http.getForEntity("/docs", String.class).getStatusCode().is2xxSuccessful()).isTrue();
+            var wh = http.postForEntity("/api/payments/webhook",
+                    new HttpEntity<>("{}", jsonHeaders()), JsonNode.class);
+            assertThat(wh.getStatusCode()).isNotEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        }
+    }
+
+    private HttpHeaders jsonHeaders() {
+        var h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        return h;
+    }
+}
