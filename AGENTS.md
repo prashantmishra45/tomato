@@ -15,4 +15,6 @@ docs/API_CONTRACT.md is normative for all payloads and headers. Preserve these e
 
 Use constructor injection, thin controllers, validated records, services with explicit transactions, repositories, enums and DTO responses. Use UUIDs, UTC and BigDecimal for money. Append migrations and validate with Hibernate. Enforce role and ownership server-side. Never expose credentials, tokens in logs, hashes, stack traces or secrets in Git. Public registration cannot grant ADMIN.
 
+Preserve Phase 2 invariants. Always derive the customer from JWT. Keep idempotency in PostgreSQL and read the winner in a separate READ COMMITTED statement. Lock the order first for payment, cancellation and status changes. Verify signatures before JSON parsing. Preserve payment evidence after cancellation. READY, history and its unique outbox event must commit together. Do not enable rider order access without checking a real assignment. Keep V1–V4 immutable.
+
 Run wrapper tests including Testcontainers and add tests for failure paths and races. Inspect diffs and secrets before each focused conventional commit. Preserve history. Update progress, API assumptions and AI log with evidence. Record blocked checks honestly. Never claim human review without confirmation.

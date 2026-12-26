@@ -1,12 +1,12 @@
 # Tomato Live
 
-A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
+A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
 
 Java 21, Spring Boot 3.5, Maven Wrapper, MVC, Validation, Security OAuth2 resource server, BCrypt, Spring Data JPA, Flyway, PostgreSQL 16, Spring Data Redis, Redis 7, springdoc and Actuator. Tests use JUnit 5, Mockito and Testcontainers.
 
 ## Run with Docker Compose
 
-From the repository root with Docker Desktop or Docker Engine and Compose v2 running, copy .env.example to .env. Keep this file private. Set DB_PASSWORD and JWT_SECRET to separate random values. For example, run `openssl rand -base64 32` twice. On Windows PowerShell this creates a local file only if it does not already exist.
+From the repository root with Docker Desktop or Docker Engine and Compose v2 running, copy .env.example to .env. Keep this file private. Set DB_PASSWORD, JWT_SECRET and PAYMENT_WEBHOOK_SECRET to separate random values. For example, run `openssl rand -base64 32` three times. On Windows PowerShell this creates a local file only if it does not already exist.
 
 ```powershell
 function New-TomatoSecret {
@@ -15,7 +15,7 @@ function New-TomatoSecret {
     [Convert]::ToBase64String($bytes)
 }
 if (!(Test-Path .env)) {
-    (Get-Content .env.example) -replace '^DB_PASSWORD=', "DB_PASSWORD=$(New-TomatoSecret)" -replace '^JWT_SECRET=', "JWT_SECRET=$(New-TomatoSecret)" | Set-Content .env -Encoding ascii
+    (Get-Content .env.example) -replace '^DB_PASSWORD=', "DB_PASSWORD=$(New-TomatoSecret)" -replace '^JWT_SECRET=', "JWT_SECRET=$(New-TomatoSecret)" -replace '^PAYMENT_WEBHOOK_SECRET=', "PAYMENT_WEBHOOK_SECRET=$(New-TomatoSecret)" | Set-Content .env -Encoding ascii
 }
 docker compose up --build -d
 docker compose ps
@@ -45,11 +45,15 @@ On Unix use `./mvnw spring-boot:run`. A hosted deployment can run the image dire
 | JWT_SECRET | Required Base64 of at least 32 cryptographically random bytes for HS256 |
 | JWT_TTL | ISO duration, default PT2H |
 | ADMIN_EMAIL, ADMIN_PASSWORD | Optional pair, applied on startup. Creates a missing admin only. Refuses to promote an existing non-admin. Does not rotate an existing password. Remove both after provisioning and restart |
+| APP_BIND_ADDRESS | Compose host binding defaults to 127.0.0.1 to keep local evaluation private |
+| PAYMENT_WEBHOOK_SECRET | Literal UTF-8 signing key. Missing or blank disables verification with HTTP 503. Use the provider-supplied value only in the evaluation environment |
+| PAYMENT_WEBHOOK_TOLERANCE_SECONDS | Maximum clock difference in either direction, default 300 seconds |
+| EVAL_MAX_ACTORS | Aggregate limit per request, default 1500 to preserve 500 per role. Lower on shared hosts |
 | EVAL_ENABLED | Defaults to false. Set true only on isolated evaluation deployments |
 
 Compose uses internal service URLs and the tomato database user. Use TLS and private service networks in production. Bearer tokens expire without refresh or immediate revocation. Rotating the signing key invalidates all outstanding tokens.
 
-Flyway applies src/main/resources/db/migration/V1__accounts_and_profiles.sql on startup. Hibernate validates the resulting users, restaurants and riders tables. Add new versioned migrations for future changes.
+Flyway applies V1–V4 in src/main/resources/db/migration on startup. V1 defines accounts, V2 orders and history, V3 payment records and provider events, V4 the outbox. Hibernate validates mapped entities. Add new versioned migrations for future changes.
 
 ## Try the API
 
@@ -76,8 +80,29 @@ curl -sS "$base/api/eval/actors" -H 'Content-Type: application/json' \
 
 **Anyone with network access can create persistent actors and obtain their tokens while enabled.** Restrict network access, use a disposable database and separate signing key, and turn the flag off after evaluation. Existing tokens remain valid until expiry or key rotation. Actors have no password login. Seed coordinates within 0.005 degrees on each axis do not make riders online. Phase 3 will require authenticated location pings every five seconds and expire eligibility after 60 seconds of silence.
 
+## Phase 2 local demonstration
+
+Use the generated .env file above. If upgrading, add a separate PAYMENT_WEBHOOK_SECRET and export it to this shell. Run from the project root in PowerShell with local Docker. The script creates persistent test actors and one paid READY order. Use an isolated development database.
+
+```powershell
+Get-Content .env | Where-Object { $_ -match '^PAYMENT_WEBHOOK_SECRET=.+' } | ForEach-Object {
+    $env:PAYMENT_WEBHOOK_SECRET = ($_ -split '=', 2)[1]
+}
+$env:EVAL_ENABLED='true'
+docker compose up --build --wait --wait-timeout 180
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase2-smoke.ps1
+$env:EVAL_ENABLED='false'
+docker compose up -d app
+```
+
+The script checks creation and retry, rejection before payment, a raw signed webhook without JWT, replay rejection, restaurant acceptance, READY, an owner read and exactly one unpublished ORDER_READY row via psql. See [the API contract](docs/API_CONTRACT.md) for JSON, authorization and cancellation rules.
+
+INR totals are mock client prices. Production pricing needs an authoritative menu. Successful payments on cancelled orders stay recorded. Refunds are unsupported. READY only persists a dispatch event. No relay runs yet and pickup and delivery require a future assignment.
+
 ## Verify and track scope
 
 Run `./mvnw clean verify` (Windows `.\mvnw.cmd clean verify`) with Docker running. Testcontainers starts disposable databases. For isolated security unit tests use `./mvnw -Dtest=SecurityTest test`.
 
-No order, payment, GPS ingestion, dispatch, tracking or AI endpoints yet. No load testing or production deployment yet. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).
+Phase 2 local verification passed 32 tests (12 preserved and 20 new, zero skipped) and the Compose demonstration confirmed one unpublished event. See [verification details](docs/AI_USAGE_LOG.md).
+
+No GPS ingestion, dispatch, tracking or AI endpoints yet. No load testing or production deployment yet. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).

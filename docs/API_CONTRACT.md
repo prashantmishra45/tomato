@@ -11,7 +11,9 @@ GET /docs opens Swagger UI publicly. POST /api/eval/actors is public when enable
 {"riders":[{"id":"...","token":"...","capacity":2}],"restaurants":[{"id":"...","token":"..."}],"customers":[{"id":"...","token":"..."}]}
 ```
 
-### Reserved for later phases
+### Evaluator paths
+
+Order creation, reads, status and webhook are live. Rider, tracking and support routes remain planned.
 
 | Method and path | Required behavior |
 |---|---|
@@ -35,7 +37,7 @@ X-Signature: t=UNIX_SECONDS,v1=HEX_SIGNATURE. Compute HMAC-SHA256 with PAYMENT_W
 
 ## Project assumptions
 
-UUID strings identify both accounts and profiles. Use Authorization: Bearer <token>. Evaluation returns 200, disabled returns 404. Each count is 0–500 with at least one actor overall. Capacity is 1–20. Latitude is −90 to 90 and longitude −180 to 180 inclusive. Redis GEO latitude limits will require explicit handling at ingestion in Phase 3. Monetary units, cancellation policy and unspecified future payload fields need confirmation.
+UUID strings identify both accounts and profiles. Use Authorization: Bearer <token>. Evaluation returns 200, disabled returns 404. Each count is 0–500 with at least one actor overall. Capacity is 1–20. Latitude is −90 to 90 and longitude −180 to 180 inclusive. Redis GEO latitude limits will require explicit handling at ingestion in Phase 3. The project choices below apply until superseded by an official contract. EVAL_MAX_ACTORS defaults to 1500 combined.
 
 POST /api/auth/register (201) takes email, password and role. RIDER adds capacity and RESTAURANT adds lat and lng. POST /api/auth/login (200) takes email and password. Both return id, role and token. GET /api/auth/me returns caller id and role. GET /api/admin/me adds an ADMIN check. GET /actuator/health is public. Application errors contain status, error and message.
 
@@ -58,10 +60,63 @@ The identity endpoints derive id and role from the signed bearer token. No calle
 | 401 | Invalid credentials, or missing or invalid token on a protected route |
 | 403 | Role denied, including public admin registration |
 | 404 | Missing route for an authenticated caller, or disabled evaluator hook |
-| 409 | Duplicate email |
+| 409 | Duplicate email, changed key payload, blocked transition or payment conflict |
 
 Example error
 
 ```json
 {"status":401,"error":"UNAUTHORIZED","message":"Invalid credentials"}
 ```
+
+## Phase 2 project choices
+
+### POST /api/orders
+
+Customer JWT and one opaque, nonblank Idempotency-Key of up to 128 characters. Customer identity comes from the JWT and the pickup snapshot comes from the restaurant. The client supplies the mock total in major INR units. Use positive NUMERIC(14,2), up to 12 integer digits and two fractional digits. No rounding of excess precision. A real menu service must determine prices before production use.
+
+```json
+{"restaurant_id":"f43a17be-3217-4c88-b54a-a01bfc978018","delivery_lat":23.3441,"delivery_lng":85.3096,"total":500.00}
+```
+
+Example response
+
+```json
+{
+  "id":"6014cc4b-bee6-47c2-bf35-46c93147199a",
+  "status":"PLACED","total":500.00,"payment_status":"PENDING",
+  "customer_id":"8f22c6a2-b43d-485f-9991-41ecb851326c",
+  "restaurant_id":"f43a17be-3217-4c88-b54a-a01bfc978018",
+  "delivery_lat":23.3441,"delivery_lng":85.3096,
+  "created_at":"2026-12-26T07:00:00Z","updated_at":"2026-12-26T07:00:00Z"
+}
+```
+
+201 for creation, 200 with the current order for an equivalent retry, 409 for changed semantics under the same customer and key. Field order, whitespace and decimal formatting within supported precision do not change the fingerprint. Another customer has an independent key space.
+
+### GET /api/orders/{id} and POST /api/orders/{id}/status
+
+Reads and successful changes return the order view above with HTTP 200. Customer owner, responsible restaurant and ADMIN can read. Wrong owners receive 403. Missing resources return 404 for permitted roles. Riders are denied at the route until assignments exist. Invalid UUIDs or unknown status values return 400.
+
+Send a single target status, for example `{"status":"ACCEPTED"}`.
+
+| Current | Target | Authorized caller and conditions |
+|---|---|---|
+| PLACED | ACCEPTED | Responsible restaurant after SUCCEEDED payment |
+| ACCEPTED | READY | Responsible restaurant. Creates one unpublished ORDER_READY event |
+| PLACED | CANCELLED | Owning customer, responsible restaurant or ADMIN |
+| ACCEPTED | CANCELLED | Responsible restaurant or ADMIN |
+| READY | PICKED_UP | Assigned rider only, unavailable until Phase 4 |
+| PICKED_UP | DELIVERED | Assigned rider only, unavailable until Phase 4 |
+
+Role violations return 403. Blocked transitions, including repeated changes by a permitted role, return 409 without side effects. DELIVERED and CANCELLED are terminal. Cancellation is unavailable from READY onward. ADMIN cannot override payment or assignment rules. READY does not dispatch yet.
+
+### POST /api/payments/webhook
+
+Send JSON using the exact event example above with a real UUID. No JWT required. Use one X-Signature header in the specified order, decimal Unix seconds and 64 hexadecimal digits. Sign the timestamp text followed by a period and the unmodified body bytes using the literal UTF-8 secret. The default window is ±300 seconds, configured by PAYMENT_WEBHOOK_TOLERANCE_SECONDS. Event IDs are nonblank, up to 128 characters without control characters. Only payment.succeeded is supported.
+
+- 200 `{"status":"SUCCEEDED"}` records the payment without changing lifecycle status.
+- 400 for malformed signed payloads, unsupported events or amount mismatch. 404 for unknown orders.
+- 401 for missing, malformed, forged or stale signatures. 503 if PAYMENT_WEBHOOK_SECRET is absent or blank.
+- 409 for a processed provider ID or another success on a paid order. No second payment is applied.
+
+The payment remains recorded if cancellation happens before or after verification. A late matching payment updates payment_status only. No reactivation, automated refund or claim of refund. See scripts/phase2-smoke.ps1 for byte-exact signing and a full demonstration.
