@@ -16,7 +16,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@TestPropertySource(properties = {"tomato.eval-enabled=true", "tomato.eval-max-actors=5",
+@TestPropertySource(properties = {"tomato.eval-enabled=true", "tomato.eval-max-actors=5", "tomato.dispatch.enabled=false",
         "tomato.payment.secret=test-only-webhook"})
 class OrderApiTest extends ApiTestBase {
     private static final String ORDERS = "/api/orders";
