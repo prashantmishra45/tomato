@@ -28,6 +28,11 @@ public class Order {
 
     protected Order() {}
 
+    public void recordPayment(Instant verifiedAt) {
+        paymentStatus = PaymentStatus.SUCCEEDED;
+        updatedAt = verifiedAt;
+    }
+
     void transition(OrderStatus next) {
         status = next;
         updatedAt = Instant.now();

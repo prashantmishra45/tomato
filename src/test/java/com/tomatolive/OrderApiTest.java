@@ -5,13 +5,19 @@ import org.junit.jupiter.api.*;
 import org.springframework.http.*;
 import org.springframework.test.context.TestPropertySource;
 import java.util.*;
+import java.time.Instant;
+import java.security.GeneralSecurityException;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import java.util.concurrent.*;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@TestPropertySource(properties = {"tomato.eval-enabled=true", "tomato.eval-max-actors=5"})
+@TestPropertySource(properties = {"tomato.eval-enabled=true", "tomato.eval-max-actors=5",
+        "tomato.payment.secret=test-only-webhook"})
 class OrderApiTest extends ApiTestBase {
     private static final String ORDERS = "/api/orders";
     private String customer, other, kitchen, wrongKitchen, rider, restaurantId, body;
@@ -161,5 +167,100 @@ class OrderApiTest extends ApiTestBase {
             check(change(id, kitchen, "ACCEPTED"), 409);
             assertThat(count("order_status_history where order_id=?", id)).isEqualTo(2);
         }
+    }
+
+    private static final String HOOK = "/api/payments/webhook";
+
+    private String event(String id) {
+        return """
+                { "id":"%s", "type":"payment.succeeded", "data":{"order_id":"%s","amount":500} }
+                """.formatted(UUID.randomUUID(), id);
+    }
+
+    private String sign(String json, long offset) {
+        try {
+            long seconds = Instant.now().getEpochSecond() + offset;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec("test-only-webhook".getBytes(UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal((seconds + "." + json).getBytes(UTF_8));
+            return "t=" + seconds + ",v1=" + HexFormat.of().formatHex(digest);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private ResponseEntity<JsonNode> pay(String json) {
+        return send(HOOK, null, null, json, sign(json, 0));
+    }
+
+    private JsonNode read(String id) {
+        return get(ORDERS + "/" + id, customer, 200);
+    }
+
+    @Test
+    void verifiesRawBytesAndRejectsInvalidEventsWithoutMutation() {
+        String id = place();
+        String json = event(id);
+        String valid = sign(json, 0);
+        for (String header : new String[]{null, "bad", valid + ",t=123", sign(json, -600), sign(json, 600),
+                sign(json + " ", 0), valid.replace("v1=", "v1=z")}) {
+            check(send(HOOK, null, null, json, header), 401);
+        }
+        check(send(HOOK, null, null, json.trim(), valid), 401);
+        check(pay(event(UUID.randomUUID().toString())), 404);
+        for (String bad : List.of("{", "null", "{}", json + "{}", json.replace("succeeded", "failed"),
+                json.replace(":500", ":501"), json.replace(":500", ":500.001"),
+                json.replace("\"amount\":500", "\"amount\":500,\"amount\":500"))) {
+            check(pay(bad), 400);
+        }
+        assertThat(read(id).get("payment_status").asText()).isEqualTo("PENDING");
+        assertThat(count("webhook_events where order_id=?", id)).isZero();
+        assertThat(count("payments where order_id=?", id)).isZero();
+        assertThat(count("order_status_history where order_id=?", id)).isOne();
+    }
+
+    @Test
+    void paymentUnlocksAcceptanceAndReplayIsRejected() {
+        String id = place();
+        String json = event(id);
+        check(pay(json), 200);
+        check(pay(json), 409);
+        check(pay(event(id)), 409);
+        String second = place();
+        check(pay(json.replace(id, second)), 409);
+        assertThat(read(second).get("payment_status").asText()).isEqualTo("PENDING");
+        assertThat(read(id).get("status").asText()).isEqualTo("PLACED");
+        assertThat(read(id).get("payment_status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(count("payments where order_id=? and amount=500", id)).isOne();
+        assertThat(count("webhook_events where order_id=?", id)).isOne();
+        check(change(id, kitchen, "ACCEPTED"), 200);
+        check(change(id, customer, "CANCELLED"), 409);
+        check(change(id, kitchen, "CANCELLED"), 200);
+        assertThat(read(id).get("payment_status").asText()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void concurrentReplaysAndDistinctEventsProduceOnePayment() throws Exception {
+        String id = place();
+        String json = event(id);
+        var results = race(10, i -> pay(i < 6 ? json : event(id)));
+        assertThat(results.stream().filter(r -> r.getStatusCode().value() == 200).count()).isOne();
+        assertThat(results.stream().filter(r -> r.getStatusCode().value() == 409).count()).isEqualTo(9);
+        assertThat(count("payments where order_id=?", id)).isOne();
+        assertThat(count("webhook_events where order_id=?", id)).isOne();
+    }
+
+    @Test
+    void cancellationAndSuccessCommute() throws Exception {
+        String id = place();
+        var responses = race(2, i -> i == 0 ? pay(event(id)) : change(id, customer, "CANCELLED"));
+        for (var response : responses) check(response, 200);
+        assertThat(read(id).get("status").asText()).isEqualTo("CANCELLED");
+        assertThat(read(id).get("payment_status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(count("payments where order_id=?", id)).isOne();
+        String late = place();
+        check(change(late, customer, "CANCELLED"), 200);
+        check(pay(event(late)), 200);
+        assertThat(read(late).get("status").asText()).isEqualTo("CANCELLED");
     }
 }
