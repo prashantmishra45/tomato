@@ -1,6 +1,9 @@
 package com.tomatolive.location;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.geo.Distance;
+import org.springframework.data.geo.Metrics;
+import org.springframework.data.redis.domain.geo.GeoReference;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.*;
@@ -33,6 +36,20 @@ class RedisLocationRepository {
         script.setLocation(new ClassPathResource("redis/" + name + ".lua"));
         script.setResultType(type);
         return script;
+    }
+
+    List<UUID> nearby(double lat, double lng, double radiusKm) {
+        var matches = required(() -> redis.opsForGeo().search(GEO, GeoReference.fromCoordinate(lng, lat),
+                new Distance(radiusKm, Metrics.KILOMETERS)));
+        var ids = new ArrayList<UUID>();
+        for (var match : matches) {
+            try {
+                ids.add(UUID.fromString(match.getContent().getName()));
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed members. Only authenticated UUIDs can have a rider profile.
+            }
+        }
+        return ids;
     }
 
     long removeStale() {

@@ -175,4 +175,50 @@ class LocationApiTest extends ApiTestBase {
             pool.shutdownNow();
         }
     }
+
+    @Autowired RiderDiscovery discovery;
+
+    @Test
+    void filtersBeforeLimitingAndUsesStableTies() {
+        var riders = actors(8).get("riders");
+        for (int i = 0; i < 8; i++) {
+            double lat = switch (i) {
+                case 4, 5 -> 23.01;
+                case 6 -> 23.02;
+                case 7 -> 24;
+                default -> 23.001;
+            };
+            ping(riders.get(i), "{\"lat\":" + lat + ",\"lng\":85}");
+        }
+        store.opsForZSet().add(BEAT, id(riders.get(0)).toString(), 1);
+        store.opsForZSet().remove(BEAT, id(riders.get(1)).toString());
+        sql.update("update riders set active_assignments=capacity where id=?", id(riders.get(2)));
+        sql.update("delete from riders where id=?", id(riders.get(3)));
+        sql.update("update riders set active_assignments=1 where id=?", id(riders.get(6)));
+
+        var eligible = discovery.findEligibleRiders(23, 85, 10);
+        var ties = List.of(id(riders.get(4)), id(riders.get(5))).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList();
+        assertThat(eligible).extracting(RiderCandidate::riderId)
+                .containsExactly(ties.getFirst(), ties.getLast(), id(riders.get(6)));
+        assertThat(eligible.getFirst().distanceKm()).isBetween(1.1, 1.12);
+        assertThat(eligible.getLast().distanceKm()).isBetween(2.2, 2.24);
+        assertThat(eligible.getLast().capacity()).isEqualTo(2);
+        assertThat(eligible.getLast().activeAssignments()).isOne();
+        assertThat(discovery.findEligibleRiders(23, 85, 5, 1)).containsExactly(eligible.getFirst());
+        assertThat(discovery.findEligibleRiders(23, 85, 0.5, 10)).isEmpty();
+    }
+
+    @Test
+    void rejectsUnindexablePickupAndInvalidSearchBounds() {
+        assertThatIllegalArgumentException().isThrownBy(() -> discovery.findEligibleRiders(86, 0, 1));
+        assertThatIllegalArgumentException().isThrownBy(() -> discovery.findEligibleRiders(0, -181, 1));
+        assertThatIllegalArgumentException().isThrownBy(() -> discovery.findEligibleRiders(Double.NaN, 0, 1));
+        for (double radius : new double[]{-1, 0, Double.NaN, Double.POSITIVE_INFINITY, 101}) {
+            assertThatIllegalArgumentException().isThrownBy(() -> discovery.findEligibleRiders(0, 0, radius, 1));
+        }
+        for (int limit : new int[]{0, 501}) {
+            assertThatIllegalArgumentException().isThrownBy(() -> discovery.findEligibleRiders(0, 0, limit));
+        }
+    }
 }
