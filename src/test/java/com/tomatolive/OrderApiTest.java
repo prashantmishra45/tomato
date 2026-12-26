@@ -320,4 +320,50 @@ class OrderApiTest extends ApiTestBase {
         check(change(id, kitchen, "READY"), 200);
         assertThat(count("outbox_events where aggregate_id=?", id)).isOne();
     }
+
+    @Test
+    void jwtOwnsTheOrderAndOnlyTheWebhookIsPublic() {
+        String forged = body.replace("{", "{\"customer_id\":\"" + UUID.randomUUID() + "\",");
+        var order = create(customer, "owner", forged, 201);
+        assertThat(order.get("customer_id")).isEqualTo(get("/api/auth/me", customer, 200).get("id"));
+        check(send("/api/payments/other", null, null, "{}", null), 401);
+        get(HOOK, null, 401);
+        check(send(HOOK, admin(), null, event(order.get("id").asText()), null), 401);
+        assertThat(count("outbox_events where aggregate_id=?", order.get("id").asText())).isZero();
+    }
+
+    @Test
+    void sameProviderIdCannotBeClaimedOnTwoOrderLocks() throws Exception {
+        String first = place();
+        String second = place();
+        String json = event(first);
+        var results = race(2, i -> pay(i == 0 ? json : json.replace(first, second)));
+        assertThat(results.stream().map(r -> r.getStatusCode().value()).toList()).containsExactlyInAnyOrder(200, 409);
+        assertThat(count("payments where order_id=?", first) + count("payments where order_id=?", second)).isOne();
+        assertThat(List.of(read(first).get("payment_status").asText(), read(second).get("payment_status").asText()))
+                .containsExactlyInAnyOrder("SUCCEEDED", "PENDING");
+    }
+
+    @Test
+    void concurrentIdenticalWebhooksOnlyApplyOnce() throws Exception {
+        String id = place();
+        String json = event(id);
+        String header = sign(json, 0);
+        var results = race(8, i -> send(HOOK, null, null, json, header));
+        assertThat(results.stream().filter(r -> r.getStatusCode().value() == 200).count()).isOne();
+        assertThat(results.stream().filter(r -> r.getStatusCode().value() == 409).count()).isEqualTo(7);
+        assertThat(count("webhook_events where order_id=?", id)).isOne();
+        assertThat(count("payments where order_id=?", id)).isOne();
+    }
+
+    @Test
+    void adminMayCancelAcceptedButCannotCancelReady() {
+        String id = accepted();
+        String admin = admin();
+        check(change(id, admin, "CANCELLED"), 200);
+        assertThat(count("outbox_events where aggregate_id=?", id)).isZero();
+        String next = accepted();
+        check(change(next, kitchen, "READY"), 200);
+        check(change(next, admin, "CANCELLED"), 409);
+    }
 }
