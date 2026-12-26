@@ -38,6 +38,8 @@ public class Order {
         updatedAt = Instant.now();
     }
 
+    public double pickupLat() { return pickupLat; }
+    public double pickupLng() { return pickupLng; }
     public UUID id() { return id; }
     public BigDecimal total() { return total; }
     public PaymentStatus paymentStatus() { return paymentStatus; }

@@ -19,6 +19,10 @@ public class Rider {
 
     protected Rider() {}
 
+    public UUID id() { return id; }
+    public int capacity() { return capacity; }
+    public int activeAssignments() { return activeAssignments; }
+
     public Rider(User user, int capacity, Double lat, Double lng) {
         this.user = user;
         this.capacity = capacity;
