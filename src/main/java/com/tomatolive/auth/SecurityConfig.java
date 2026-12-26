@@ -81,6 +81,7 @@ public class SecurityConfig {
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/eval/actors", "/api/payments/webhook").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/riders/{id}/location").hasRole("RIDER")
                         .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/orders/{id}")
                             .hasAnyRole("CUSTOMER", "RESTAURANT", "ADMIN")
