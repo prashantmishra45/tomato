@@ -13,11 +13,12 @@ flowchart LR
   MVC --> Webhook[Verify original bytes]
   Webhook --> Payments --> PG
   Orders --> Outbox
-  Outbox -.-> Streams
+  Outbox --> Streams
+  Streams --> Worker
+  Worker --> OffersLookup[Candidate check]
+  Worker --> Offers
+  Worker --> Jobs[(Durable dispatch jobs)]
   subgraph Planned
-    Streams --> Worker
-    Worker --> OffersLookup[Candidate check]
-    Worker --> Offers
     Events[Pub/Sub] --> SSE
     Support --> Tools
   end
@@ -51,7 +52,7 @@ Users have a UUID, canonical unique email, role and BCrypt hash for password log
 1. Under READ COMMITTED, a native INSERT SELECT copies restaurant coordinates and uses ON CONFLICT (customer_id, idempotency_key) DO NOTHING. A concurrent insert waits for the competing transaction. If the winner commits, a separate statement sees that row with a fresh snapshot. If it rolls back, another writer can succeed. Only the inserting transaction appends initial history. Compare SHA-256 of UUID, canonical decimal coordinates and two-place INR total in fixed order. A different request conflicts.
 2. Status changes and payments acquire the same PostgreSQL order row with JPA PESSIMISTIC_WRITE. Check ownership and policy under lock. History is unique per order and destination because the lifecycle has no cycles. READY writes JSONB through JdbcTemplate in the same Spring transaction and datasource. A partial unique index enforces one ORDER_READY per order. Failures roll back status, history and event together.
 3. Verify timestamp and HMAC over the exact bytes before parsing. After locking, check amount and claim the provider ID with ON CONFLICT DO NOTHING. The event, its SHA-256 fingerprint, the unique successful payment per order and the payment flag commit together. A second event on a paid order rolls back its claim. Cancellation and payment commute because neither clears the other state. No raw payload is stored.
-4. The REST API currently denies all rider reads and changes. The domain transition policy requires a verified assignment for pickup and delivery. Future assignment checks must use authoritative data under the lock order below.
+4. Order reads and the centralized transition policy use the persisted assignment to authorize rider access.
 
 ## Phase 3 rider location
 
@@ -78,11 +79,19 @@ GEOSEARCH retrieves all members in radius. Partition into groups of 256 and quer
 
 For M radius matches and K eligible riders the application uses O(M) space, O(M + K log K) processing and at most ceil(M/256) profile queries. Redis also scans the geographic bounding region. Dense areas increase result transfer and sorting cost. This avoids losing eligible riders behind unavailable nearer ones. Individual snapshots are consistent, but the entire search across batches and PostgreSQL is not a single instant. New entrants may appear on the next query.
 
-Discovery reserves nothing. Phase 4 must check fresh location, capacity, offer expiry and order state again before assignment under the documented SQL locks.
+Discovery reserves nothing. Offer issuance and acceptance recheck live conditions under the SQL locks below.
 
-## Planned dispatch and tracking
+## Phase 4 asynchronous dispatch
 
-- dispatch_offers references order and rider with status and creation, expiry and acceptance times. Index rider/status and pending expiry. Partial uniqueness limits pending offers per order. assignments references order, rider and offer with unique order and offer, plus active rider index.
-- READY and outbox commit together. Relay to Redis Streams before marking published. Recover unacknowledged work and tolerate duplicate delivery by checking durable state. Recheck heartbeat before offering and accepting. A Redis outage must suspend selection. GEO is a candidate index only.
-- Lock orders, then riders, then offers, then assignments, sorting UUIDs within each group. Re-read state and database time under locks. Insert assignment and conditionally increment count below capacity in one transaction. Release exactly once under the same order. This serializes contention per rider while independent riders proceed.
+READY commits the status, history, outbox event and one dispatch_jobs row together. V5 backfills jobs for existing READY orders. dispatch_offers records rounds and database timestamps. A partial unique index permits one PENDING offer per order. assignments makes both order and offer IDs unique. Its composite foreign key verifies the offer's order and recipient. Released assignments remain in history.
+
+The relay locks one outbox row at a time with SKIP LOCKED and updates published_at only after XADD. A second relay path finds due WAITING jobs and advances their publication deadline by ten seconds after re-enqueueing. It locks only the job row and never acquires business locks. This path covers lost stream entries, missing wakeups and published events lost with Redis. Redis failures leave SQL work recoverable. Both paths use bounded polling. One Redis consumer group owns this stream. The application stops adding entries at 4096 until workers drain them. ACK and deletion execute together after a durable outcome. Application-controlled retention never trims pending or unread work.
+
+Workers use unique consumer names and bounded batch reads. XAUTOCLAIM resumes abandoned pending entries after the configured idle threshold and advances a cursor through the pending list. A process can crash after SQL commit or after XADD. At-least-once delivery is expected. Order locks, due-job state checks and database uniqueness make duplicate messages safe. Invalid messages are counted and acknowledged. Durable SQL recovery remains active independently. A corrupt key or unavailable Redis blocks live selection and acceptance.
+
+Discovery scans ranked candidates without a small top-N cutoff. Each candidate attempt has its own transaction. Under the order and candidate rider locks, the worker checks the rider's current position and heartbeat, then counts unexpired pending offers. Active assignments plus pending opportunities must stay within capacity. The order remains READY through offering and assignment. If nobody can take an offer, the job backs off and opens another round. An expired offer advances the same round so untried riders are considered first. An unsupported pickup latitude leads to FAILED with PICKUP_OUTSIDE_GEO while the order remains READY.
+
+Business locks are orders, riders, offers, then assignments. The order lock also serializes business changes to its job. Job writes occur after business checks and locks. The relay takes only the job lock or the outbox lock in separate transactions. DB clock_timestamp() after the required locks governs deadlines. After the Redis call, a materialized CTE in the conditional UPDATE captures one PostgreSQL timestamp. The same value determines whether the PENDING offer is still open and records accepted_at, assigned_at and acceptance latency. Expiry also rechecks under lock and schedules durable work in the same transaction. Accepting the same offer twice returns the existing assignment. Delivery releases the assignment and decrements the rider count within the order transition transaction. The existing bounded retry loop sees the freed slot.
+
+## Planned tracking
 - Pub/Sub may lose events. Rebuild SSE snapshots on reconnect. Scope tools and subscriptions to the authenticated owner. Never use model output as order truth.

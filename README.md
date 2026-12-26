@@ -1,6 +1,6 @@
 # Tomato Live
 
-A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 3 adds authenticated rider pings, Redis GEO, heartbeat expiry and internal nearest-rider discovery. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
+A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 4 adds asynchronous dispatch, rider offers, assignment and delivery. Phase 3 adds authenticated rider pings, Redis GEO, heartbeat expiry and internal nearest-rider discovery. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
 
 Java 21, Spring Boot 3.5, Maven Wrapper, MVC, Validation, Security OAuth2 resource server, BCrypt, Spring Data JPA, Flyway, PostgreSQL 16, Spring Data Redis, Redis 7, springdoc and Actuator. Tests use JUnit 5, Mockito and Testcontainers.
 
@@ -56,7 +56,7 @@ On Unix use `./mvnw spring-boot:run`. A hosted deployment can run the image dire
 
 Compose uses internal service URLs and the tomato database user. Use TLS and private service networks in production. Bearer tokens expire without refresh or immediate revocation. Rotating the signing key invalidates all outstanding tokens.
 
-Flyway applies V1–V4 in src/main/resources/db/migration on startup. V1 defines accounts, V2 orders and history, V3 payment records and provider events, V4 the outbox. Hibernate validates mapped entities. Add new versioned migrations for future changes.
+Flyway applies V1–V5 in src/main/resources/db/migration on startup. V1 defines accounts, V2 orders and history, V3 payment records and provider events, V4 the outbox and V5 dispatch jobs, offers and assignments. Hibernate validates mapped entities. Add new versioned migrations for future changes.
 
 ## Try the API
 
@@ -98,9 +98,9 @@ $env:EVAL_ENABLED='false'
 docker compose up -d app
 ```
 
-The script checks creation and retry, rejection before payment, a raw signed webhook without JWT, replay rejection, restaurant acceptance, READY, an owner read and exactly one unpublished ORDER_READY row via psql. See [the API contract](docs/API_CONTRACT.md) for JSON, authorization and cancellation rules.
+The script checks creation and retry, rejection before payment, a raw signed webhook without JWT, replay rejection, restaurant acceptance, READY, an owner read and exactly one ORDER_READY row via psql. Set `$env:DISPATCH_ENABLED='false'` for the Phase 2 and 3 demonstrations because those legacy scripts assert the row is still unpublished. See [the API contract](docs/API_CONTRACT.md) for JSON, authorization and cancellation rules.
 
-INR totals are mock client prices. Production pricing needs an authoritative menu. Successful payments on cancelled orders stay recorded. Refunds are unsupported. READY only persists a dispatch event. No relay runs yet and pickup and delivery require a future assignment.
+INR totals are mock client prices. Production pricing needs an authoritative menu. Successful payments on cancelled orders stay recorded. Refunds are unsupported. READY publishes asynchronously. Pickup and delivery require an accepted assignment.
 
 ## Phase 3 local demonstration
 
@@ -127,6 +127,32 @@ curl -sS "$base/api/riders/$RIDER_ID/location" -H "Authorization: Bearer $RIDER_
 
 Coordinates must be JSON numbers within ±85.05112878 latitude and ±180 longitude. The service looks up the rider in PostgreSQL and writes only to Redis. See [architecture](ARCHITECTURE.md) for the two Redis keys, Lua scripts and candidate filtering. A candidate has no reservation.
 
+## Phase 4 local demonstration
+
+Use an isolated Compose project with the local payment secret exported. The shorter offer timeout below is for the smoke test. The service default is 30 seconds.
+
+```powershell
+$env:EVAL_ENABLED='true'
+$env:DISPATCH_OFFER_TIMEOUT_SECONDS='8'
+docker compose up --build --wait --wait-timeout 180
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase4-smoke.ps1
+```
+
+The demonstration provisions three riders and two restaurants, submits GPS pings and signed payments, and checks nearest selection, expiry, reassignment and delivery. Three paid orders subsequently enter READY concurrently. The script verifies that all five delivered orders have distinct assignments and zero occupied slots afterward.
+
+| Dispatch setting | Default |
+|---|---:|
+| DISPATCH_ENABLED | true |
+| DISPATCH_OFFER_TIMEOUT_SECONDS | 30 |
+| DISPATCH_WORKER_CONCURRENCY | 2 |
+| DISPATCH_OUTBOX_BATCH_SIZE | 16 |
+| DISPATCH_POLL_MILLIS | 500 |
+| DISPATCH_RETRY_BACKOFF_SECONDS | 5 |
+| DISPATCH_EXPIRY_CHECK_INTERVAL_SECONDS | 1 |
+| DISPATCH_PENDING_RECOVERY_SECONDS | 60 |
+
+DISPATCH_ENABLED gates the background loops. All instances sharing the database and Redis should use compatible settings. Dispatch requires Redis 7 with Streams, Lua, XAUTOCLAIM and GEO access. Keep memory headroom and use no eviction. Poll and reclaim intervals affect recovery latency. Counters and timers under tomato.dispatch cover retries, capacity rejections, offer lifecycle, message failures and acceptance latency through the application's meter registry. Sensitive actuator endpoints remain private.
+
 ## Deployment readiness
 
 The multi-stage Dockerfile produces a non-root Java 21 image. The app and its health check use PORT. Compose is the local setup with fixed internal URLs and port 8080. For a standalone host supply external PostgreSQL JDBC and Redis URLs, database credentials and distinct secrets. Ensure the database role can apply migrations and Redis supports GEOSEARCH, ZMSCORE, TIME and Lua with the required read and write permissions. Health depends on both services. Swagger and health are public. Disable evaluation outside isolated test deployments.
@@ -135,8 +161,10 @@ Before a public launch, provision TLS, private backing services, secret rotation
 
 ## Verify and track scope
 
+GitHub Actions uses Java 21, the Maven Wrapper and Docker-backed Testcontainers on pull requests and pushes to main.
+
 Run `./mvnw clean verify` (Windows `.\mvnw.cmd clean verify`) with Docker running. Testcontainers starts disposable databases. For isolated security unit tests use `./mvnw -Dtest=SecurityTest test`.
 
 Phase 3 clean verification passed 45 tests (32 preserved, 13 new, zero skipped). The final local 10-thread burst completed 200 pings for 100 riders in 2.461 seconds. The Compose demonstration checked movement, cleanup, return and the full Phase 2 workflow. See [verification details](docs/AI_USAGE_LOG.md).
 
-No dispatch, tracking or AI endpoints yet. The official concurrency scenario and production deployment remain pending. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).
+Tracking and AI endpoints remain planned. The official concurrency scenario and production deployment remain pending. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).

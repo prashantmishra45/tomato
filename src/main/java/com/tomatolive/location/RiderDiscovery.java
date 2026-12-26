@@ -22,10 +22,23 @@ public class RiderDiscovery {
     }
 
     public List<RiderCandidate> findEligibleRiders(double lat, double lng, double radiusKm, int maxResults) {
+        if (maxResults < 1 || maxResults > 500) throw new IllegalArgumentException("Invalid result limit");
+        return ranked(lat, lng, radiusKm).stream().limit(maxResults).toList();
+    }
+
+    public List<RiderCandidate> ranked(double lat, double lng) {
+        return ranked(lat, lng, settings.searchRadiusKm());
+    }
+
+    public boolean withinSearchRadius(double lat, double lng, LocationSnapshot point) {
+        return distanceKm(lat, lng, point.lat(), point.lng()) <= settings.searchRadiusKm();
+    }
+
+    private List<RiderCandidate> ranked(double lat, double lng, double radiusKm) {
         if (!Double.isFinite(lat) || !Double.isFinite(lng) || Math.abs(lat) > 85.05112878 || Math.abs(lng) > 180) {
             throw new IllegalArgumentException("Pickup outside Redis GEO coverage");
         }
-        if (!Double.isFinite(radiusKm) || radiusKm < 0.001 || radiusKm > 100 || maxResults < 1 || maxResults > 500) {
+        if (!Double.isFinite(radiusKm) || radiusKm < 0.001 || radiusKm > 100) {
             throw new IllegalArgumentException("Invalid search radius or result limit");
         }
         List<UUID> ids = locations.nearby(lat, lng, radiusKm);
@@ -47,7 +60,7 @@ public class RiderDiscovery {
             }
         }
         return eligible.stream().sorted(Comparator.comparingDouble(RiderCandidate::distanceKm)
-                .thenComparing(c -> c.riderId().toString())).limit(maxResults).toList();
+                .thenComparing(c -> c.riderId().toString())).toList();
     }
 
     private static double distanceKm(double lat, double lng, double otherLat, double otherLng) {

@@ -2,6 +2,8 @@ package com.tomatolive.order;
 
 import com.tomatolive.order.OrderDtos.*;
 import com.tomatolive.auth.AuthDtos.Identity;
+import com.tomatolive.dispatch.AssignmentService;
+import com.tomatolive.dispatch.AssignmentService.Assignment;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -15,37 +17,57 @@ public class OrderService {
 
     private final OrderOutbox outbox;
 
-    public OrderService(OrderRepository orders, OrderOutbox outbox) {
+    private final AssignmentService assignments;
+
+    public OrderService(OrderRepository orders, OrderOutbox outbox, AssignmentService assignments) {
+        this.assignments = assignments;
         this.outbox = outbox;
         this.orders = orders;
     }
 
     @Transactional(readOnly = true)
     public View read(UUID id, Identity caller) {
-        return View.of(authorized(orders.findById(id), caller));
+        var order = requireOrder(orders.findById(id));
+        var assignment = assignments.find(id);
+        authorize(order, caller, assignedTo(caller, assignment));
+        return view(order, assignment);
     }
 
     @Transactional
     public View update(UUID id, Identity caller, OrderStatus next) {
-        Order order = authorized(orders.lockById(id), caller);
+        Order order = requireOrder(orders.lockById(id));
+        var assignment = assignments.find(id);
+        boolean assigned = assignedTo(caller, assignment);
+        authorize(order, caller, assigned);
         OrderStatus previous = order.status();
-        TransitionPolicy.require(previous, next, order.paymentStatus(), caller.role(), false);
+        TransitionPolicy.require(previous, next, order.paymentStatus(), caller.role(), assigned);
         order.transition(next);
         orders.history(id, previous.name(), next.name(), caller.id());
         if (next == OrderStatus.READY) outbox.ready(order);
-        return View.of(order);
+        if (next == OrderStatus.DELIVERED) assignments.release(assignment.orElseThrow());
+        return view(order, assignment);
     }
 
-    private Order authorized(Optional<Order> found, Identity caller) {
-        Order order = found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    private Order requireOrder(Optional<Order> found) {
+        return found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+    }
+
+    private boolean assignedTo(Identity caller, Optional<Assignment> assignment) {
+        return assignment.filter(value -> value.riderId().equals(caller.id())).isPresent();
+    }
+
+    private View view(Order order, Optional<Assignment> assignment) {
+        return View.of(order, assignment.map(Assignment::riderId).orElse(null));
+    }
+
+    private void authorize(Order order, Identity caller, boolean assigned) {
         boolean allowed = switch (caller.role()) {
             case ADMIN -> true;
             case CUSTOMER -> caller.id().equals(order.customerId());
             case RESTAURANT -> caller.id().equals(order.restaurantId());
-            case RIDER -> false; // Phase 4 must verify the actual assignment.
+            case RIDER -> assigned;
         };
         if (!allowed) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Order access denied");
-        return order;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -65,6 +87,6 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency-Key reused with different order");
         }
         if (inserted == 1) orders.history(order.id(), null, order.status().name(), customer);
-        return new Creation(View.of(order), inserted == 1);
+        return new Creation(view(order, inserted == 1 ? Optional.empty() : assignments.find(order.id())), inserted == 1);
     }
 }

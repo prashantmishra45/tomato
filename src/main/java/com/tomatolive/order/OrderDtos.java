@@ -27,11 +27,11 @@ public final class OrderDtos {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record View(UUID id, OrderStatus status, BigDecimal total, PaymentStatus paymentStatus,
                        UUID customerId, UUID restaurantId, double deliveryLat, double deliveryLng,
-                       Instant createdAt, Instant updatedAt) {
-        static View of(Order order) {
+                       Instant createdAt, Instant updatedAt, UUID riderId) {
+        static View of(Order order, UUID riderId) {
             return new View(order.id(), order.status(), order.total(), order.paymentStatus(),
                     order.customerId(), order.restaurantId(), order.deliveryLat(), order.deliveryLng(),
-                    order.createdAt(), order.updatedAt());
+                    order.createdAt(), order.updatedAt(), riderId);
         }
     }
 

@@ -33,6 +33,15 @@ management:
   endpoint.health.show-details: never
 springdoc.swagger-ui.path: /docs
 tomato:
+  dispatch:
+    enabled: ${DISPATCH_ENABLED:true}
+    offer-seconds: ${DISPATCH_OFFER_TIMEOUT_SECONDS:30}
+    workers: ${DISPATCH_WORKER_CONCURRENCY:2}
+    batch: ${DISPATCH_OUTBOX_BATCH_SIZE:16}
+    poll-millis: ${DISPATCH_POLL_MILLIS:500}
+    retry-seconds: ${DISPATCH_RETRY_BACKOFF_SECONDS:5}
+    expiry-seconds: ${DISPATCH_EXPIRY_CHECK_INTERVAL_SECONDS:1}
+    reclaim-seconds: ${DISPATCH_PENDING_RECOVERY_SECONDS:60}
   location:
     offline-timeout-seconds: ${RIDER_OFFLINE_TIMEOUT_SECONDS:60}
     cleanup-interval-seconds: ${RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS:15}

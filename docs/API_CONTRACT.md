@@ -13,7 +13,7 @@ GET /docs opens Swagger UI publicly. POST /api/eval/actors is public when enable
 
 ### Evaluator paths
 
-Order creation, reads, status and webhook are live. Authenticated rider location ingestion is live. Offers, tracking and support routes remain planned.
+Order creation, reads, status and webhook are live. Authenticated rider location ingestion is live. Offers are live. Tracking and support remain planned.
 
 | Method and path | Required behavior |
 |---|---|
@@ -95,20 +95,20 @@ Example response
 
 ### GET /api/orders/{id} and POST /api/orders/{id}/status
 
-Reads and successful changes return the order view above with HTTP 200. Customer owner, responsible restaurant and ADMIN can read. Wrong owners receive 403. Missing resources return 404 for permitted roles. Riders are denied at the route until assignments exist. Invalid UUIDs or unknown status values return 400.
+Reads and successful changes return the order view above with HTTP 200. Customer owner, responsible restaurant and ADMIN can read. Wrong owners receive 403. Missing resources return 404 for permitted roles. Assigned riders can read their own orders, including after delivery. Order views include rider_id, which is null before assignment. Invalid UUIDs or unknown status values return 400.
 
 Send a single target status, for example `{"status":"ACCEPTED"}`.
 
 | Current | Target | Authorized caller and conditions |
 |---|---|---|
 | PLACED | ACCEPTED | Responsible restaurant after SUCCEEDED payment |
-| ACCEPTED | READY | Responsible restaurant. Creates one unpublished ORDER_READY event |
+| ACCEPTED | READY | Responsible restaurant. Commits one ORDER_READY event and a durable dispatch job |
 | PLACED | CANCELLED | Owning customer, responsible restaurant or ADMIN |
 | ACCEPTED | CANCELLED | Responsible restaurant or ADMIN |
-| READY | PICKED_UP | Assigned rider only, unavailable until Phase 4 |
-| PICKED_UP | DELIVERED | Assigned rider only, unavailable until Phase 4 |
+| READY | PICKED_UP | Assigned rider only |
+| PICKED_UP | DELIVERED | Assigned rider only |
 
-Role violations return 403. Blocked transitions, including repeated changes by a permitted role, return 409 without side effects. DELIVERED and CANCELLED are terminal. Cancellation is unavailable from READY onward. ADMIN cannot override payment or assignment rules. READY does not dispatch yet.
+Role violations return 403. Blocked transitions, including repeated changes by a permitted role, return 409 without side effects. DELIVERED and CANCELLED are terminal. Cancellation is unavailable from READY onward. ADMIN cannot override payment or assignment rules. READY triggers background dispatch and stays READY until pickup.
 
 ### POST /api/payments/webhook
 
@@ -154,3 +154,21 @@ Use finite JSON numbers only. Latitude must be within ±85.05112878 and longitud
 | 503 | Redis location operation failed or timed out |
 
 For a valid payload the role check precedes ownership and the profile lookup. Send another ping about every five seconds. An evaluator seed alone does not establish presence. At 60 seconds of silence by default a rider becomes offline whether or not cleanup has run. An authenticated ping restores presence. There is no public snapshot or rider discovery API.
+
+## Phase 4 offers and assignment
+
+Both routes require the RIDER role and a JWT whose subject equals the path rider ID.
+
+`GET /api/riders/{id}/offers` returns HTTP 200 with only the caller's PENDING, unexpired offers. An empty result is `{"offers":[]}`.
+
+```json
+{"offers":[{"offer_id":"<uuid>","order_id":"<uuid>"}]}
+```
+
+`POST /api/riders/{id}/offers/{offerId}/accept` needs no body. HTTP 200 returns the assignment below. A replay of a successfully accepted offer returns the same assignment. Wrong recipient returns 403. An unknown offer returns 404. An expired, already differently assigned, unavailable, offline or full rider request returns 409. A required Redis freshness check that fails returns 503.
+
+```json
+{"order_id":"<uuid>","rider_id":"<uuid>","offer_id":"<uuid>","assignment_id":"<uuid>"}
+```
+
+Offers expire exactly 30 seconds after creation by default. The conditional acceptance update checks PENDING status and uses one database timestamp for both the deadline predicate and the recorded acceptance. At or after the deadline it rejects acceptance even before the expiry sweep. The assigned rider may submit `{"status":"PICKED_UP"}` and then `{"status":"DELIVERED"}` on the existing order status route. Delivery releases capacity once. A repeated delivery receives 409.

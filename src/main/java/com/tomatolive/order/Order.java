@@ -45,7 +45,7 @@ public class Order {
     public PaymentStatus paymentStatus() { return paymentStatus; }
     UUID customerId() { return customerId; }
     UUID restaurantId() { return restaurantId; }
-    OrderStatus status() { return status; }
+    public OrderStatus status() { return status; }
     String fingerprint() { return fingerprint; }
     double deliveryLat() { return deliveryLat; }
     double deliveryLng() { return deliveryLng; }
