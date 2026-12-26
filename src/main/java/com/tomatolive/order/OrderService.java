@@ -1,5 +1,8 @@
 package com.tomatolive.order;
 
+import com.tomatolive.tracking.TrackingChange;
+import org.springframework.context.ApplicationEventPublisher;
+
 import com.tomatolive.order.OrderDtos.*;
 import com.tomatolive.auth.AuthDtos.Identity;
 import com.tomatolive.dispatch.AssignmentService;
@@ -19,7 +22,10 @@ public class OrderService {
 
     private final AssignmentService assignments;
 
-    public OrderService(OrderRepository orders, OrderOutbox outbox, AssignmentService assignments) {
+    private final ApplicationEventPublisher events;
+
+    public OrderService(OrderRepository orders, OrderOutbox outbox, AssignmentService assignments, ApplicationEventPublisher events) {
+        this.events = events;
         this.assignments = assignments;
         this.outbox = outbox;
         this.orders = orders;
@@ -45,6 +51,7 @@ public class OrderService {
         orders.history(id, previous.name(), next.name(), caller.id());
         if (next == OrderStatus.READY) outbox.ready(order);
         if (next == OrderStatus.DELIVERED) assignments.release(assignment.orElseThrow());
+        events.publishEvent(TrackingChange.order(id));
         return view(order, assignment);
     }
 

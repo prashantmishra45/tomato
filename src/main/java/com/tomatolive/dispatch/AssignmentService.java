@@ -1,5 +1,8 @@
 package com.tomatolive.dispatch;
 
+import com.tomatolive.tracking.TrackingChange;
+import org.springframework.context.ApplicationEventPublisher;
+
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import com.tomatolive.location.*;
@@ -25,7 +28,10 @@ public class AssignmentService {
     private final LocationService locations;
     private final MeterRegistry metrics;
 
-    AssignmentService(DispatchStore store, OrderRepository orders, LocationService locations, MeterRegistry metrics) {
+    private final ApplicationEventPublisher events;
+
+    AssignmentService(DispatchStore store, OrderRepository orders, LocationService locations, MeterRegistry metrics, ApplicationEventPublisher events) {
+        this.events = events;
         this.store = store;
         this.orders = orders;
         this.locations = locations;
@@ -86,6 +92,7 @@ public class AssignmentService {
                 update riders set active_assignments=active_assignments+1 where id=? and active_assignments<capacity
                 """, rider) != 1) throw conflict("Rider at capacity");
         store.state(order.id(), "ASSIGNED", null);
+        events.publishEvent(TrackingChange.order(order.id()));
         metrics.counter("tomato.dispatch.assignment.accepted").increment();
         metrics.timer("tomato.dispatch.acceptance.latency").record(Duration.between(acceptance.createdAt().toInstant(), at.toInstant()));
         return assignment;

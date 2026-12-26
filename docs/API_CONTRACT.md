@@ -13,7 +13,7 @@ GET /docs opens Swagger UI publicly. POST /api/eval/actors is public when enable
 
 ### Evaluator paths
 
-Order creation, reads, status and webhook are live. Authenticated rider location ingestion is live. Offers are live. Tracking and support remain planned.
+Order creation, reads, status and webhook are live. Authenticated rider location ingestion is live. Offers are live. Customer tracking and support are live.
 
 | Method and path | Required behavior |
 |---|---|
@@ -172,3 +172,28 @@ Both routes require the RIDER role and a JWT whose subject equals the path rider
 ```
 
 Offers expire exactly 30 seconds after creation by default. The conditional acceptance update checks PENDING status and uses one database timestamp for both the deadline predicate and the recorded acceptance. At or after the deadline it rejects acceptance even before the expiry sweep. The assigned rider may submit `{"status":"PICKED_UP"}` and then `{"status":"DELIVERED"}` on the existing order status route. Delivery releases capacity once. A repeated delivery receives 409.
+
+## Phase 5 tracking
+
+`GET /api/orders/{id}/track` uses the owning CUSTOMER's bearer JWT and returns `text/event-stream`. An unknown order returns 404, a different owner or role returns 403, and missing, invalid or expired authentication returns 401. The per-instance and per-customer connection caps return 429. The server bounds each connection by the shorter of the configured timeout and JWT expiry.
+
+The initial `snapshot`, subsequent `update` and final `terminal` events each carry a complete JSON snapshot. A terminal order on initial connect emits one `snapshot` and closes. Keep-alive frames are SSE comments. No replay cursor is offered. Reconnect with a valid JWT for a fresh snapshot. Event names and supplemental fields are project assumptions.
+
+```text
+event: snapshot
+data: {"order_id":"6014cc4b-bee6-47c2-bf35-46c93147199a","status":"READY","payment_status":"SUCCEEDED","rider_id":null,"rider_location":null,"rider_online":null,"rider_last_seen":null,"eta_seconds":null,"eta_minutes":null,"eta_updated_at":null,"tracking_updated_at":"2026-12-26T08:00:00Z","dispatch_state":"WAITING","status_since":"2026-12-26T08:00:00Z"}
+```
+
+A fresh assigned rider has a `rider_location` object with `lat` and `lng`. A stale heartbeat yields `rider_online:false`, a null position and null ETA. A Redis failure yields unknown online status and null position and ETA while preserving SQL facts. Terminal snapshots suppress all movement, heartbeat and ETA fields and may retain the historical rider ID. `eta_updated_at` is the latest source timestamp of the estimate. Minutes round up. Zero is valid for a rider at the destination after pickup. The estimate uses straight-line Haversine distance, an assumed road multiplier, speed and optional pickup buffer.
+
+## Phase 5 customer support
+
+`POST /api/support/ask` requires a CUSTOMER bearer JWT and the owning customer. The body uses `{"order_id":"<uuid>","question":"Where is my order?"}` with a nonblank string up to 1000 characters. Invalid input returns 400. Authorization matches tracking. Verification precedes any external call. After a network-capable provider call the service rechecks ownership and fetches fresh facts. The response includes status, rider_location, rider_online, rider_last_seen, remaining_distance_km and facts_as_of. Distance uses the same assumed route multiplier as the ETA, rounded to two decimals. Location and distance are null when unavailable or terminal.
+
+```json
+{"order_id":"6014cc4b-bee6-47c2-bf35-46c93147199a","answer":"Your order is ready at the restaurant. We are finding an available rider. An updated ETA is unavailable.","delay_category":"AWAITING_RIDER","stage_overdue":false,"eta_seconds":null}
+```
+
+Categories describe observed facts. They include AWAITING_PAYMENT, AWAITING_RESTAURANT_ACCEPTANCE, FOOD_PREPARATION, AWAITING_RIDER, RIDER_OFFER_PENDING, RIDER_EN_ROUTE_TO_PICKUP, RIDER_OFFLINE, DELIVERY_IN_PROGRESS, DISPATCH_FAILURE, DELIVERED, CANCELLED and UNKNOWN. `stage_overdue` compares the current lifecycle stage against a configurable operational threshold. It does not confirm a cause or breach of a promised delivery time.
+
+Groq is opt-in. Tools `get_order_status`, `get_order_tracking`, `get_delivery_eta` and `get_delay_reason` are bound to the authorized snapshot and accept only an empty object. The model sees the question and limited tool results. It can choose STATUS, ETA or DELAY emphasis. Backend templates render all statements and the response fields. Missing configuration, timeouts, provider failures and invalid tool calls use the deterministic provider.

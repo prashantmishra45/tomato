@@ -1,5 +1,8 @@
 package com.tomatolive.location;
 
+import com.tomatolive.tracking.TrackingChange;
+import org.springframework.context.ApplicationEventPublisher;
+
 import com.tomatolive.rider.RiderRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -11,7 +14,10 @@ public class LocationService {
     private final RiderRepository riders;
     private final RedisLocationRepository locations;
 
-    LocationService(RiderRepository riders, RedisLocationRepository locations) {
+    private final ApplicationEventPublisher events;
+
+    LocationService(RiderRepository riders, RedisLocationRepository locations, ApplicationEventPublisher events) {
+        this.events = events;
         this.riders = riders;
         this.locations = locations;
     }
@@ -26,6 +32,7 @@ public class LocationService {
         double lat = ping.lat().doubleValue();
         double lng = ping.lng().doubleValue();
         var seen = locations.ping(riderId, lat, lng);
+        events.publishEvent(TrackingChange.rider(riderId));
         return new LocationSnapshot(riderId, lat, lng, true, seen);
     }
 

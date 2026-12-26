@@ -13,6 +13,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class ApiErrors {
     private static final Logger LOG = LoggerFactory.getLogger(ApiErrors.class);
 
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    void disconnectedClient() {
+        // The async response is already closed, so there is nothing left to write.
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> handle(Exception exception) {
         HttpStatus status = switch (exception) {
@@ -31,10 +36,10 @@ public class ApiErrors {
                 root = root.getCause();
             }
             LOG.error("Request failed with {} caused by {}", exception.getClass().getName(), root.getClass().getName());
-            return ResponseEntity.status(status).body(ApiError.of(status, status.getReasonPhrase()));
+            return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(ApiError.of(status, status.getReasonPhrase()));
         }
         String message = exception instanceof ResponseStatusException reason && reason.getReason() != null
                 ? reason.getReason() : status.getReasonPhrase();
-        return ResponseEntity.status(status).body(ApiError.of(status, message));
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(ApiError.of(status, message));
     }
 }
