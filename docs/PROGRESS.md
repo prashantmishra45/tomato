@@ -27,8 +27,8 @@ States are NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED and BLOCKED. VERIFIED
 | M4 nearest offers, expiry and assignment | VERIFIED | 54-test clean verify and Compose smoke. Lock-coordinated tests cover both winners and a request blocked past its deadline |
 | M4 capacity and delivery release | VERIFIED | Parallel requests, SQL invariants and forced assignment rollback |
 | Phase 4 multi-instance and sustained load | NOT STARTED | Local races use concurrent workers on one process. Full load remains Phase 6 |
-| M5 owner SSE, live status, position and ETA | NOT STARTED | Phase 5 |
-| M7 grounded tool calling, ownership and delay classification | NOT STARTED | Phase 5 |
+| M5 owner SSE, live status, position and ETA | VERIFIED | TrackingApiTest, EtaServiceTest and fallback Compose smoke. Multi-instance delivery and slow-client saturation remain unmeasured |
+| M7 grounded tool calling, ownership and delay classification | VERIFIED | Mock Groq HTTP, scoped support tests and fallback Compose smoke. Live provider unverified |
 | G1 dispatch race tests | VERIFIED | DispatchApiTest uses real PostgreSQL and Redis |
 | G2 moving rider simulator | NOT STARTED | Phase 6 |
 | Evaluator 300 orders in two minutes, 100 riders, zero invariant violations | NOT STARTED | Phase 6 |

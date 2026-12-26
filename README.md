@@ -1,6 +1,6 @@
 # Tomato Live
 
-A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 4 adds asynchronous dispatch, rider offers, assignment and delivery. Phase 3 adds authenticated rider pings, Redis GEO, heartbeat expiry and internal nearest-rider discovery. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
+A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 5 adds customer SSE tracking, estimated arrival times and grounded support. Phase 4 adds asynchronous dispatch, rider offers, assignment and delivery. Phase 3 adds authenticated rider pings, Redis GEO, heartbeat expiry and internal nearest-rider discovery. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
 
 Java 21, Spring Boot 3.5, Maven Wrapper, MVC, Validation, Security OAuth2 resource server, BCrypt, Spring Data JPA, Flyway, PostgreSQL 16, Spring Data Redis, Redis 7, springdoc and Actuator. Tests use JUnit 5, Mockito and Testcontainers.
 
@@ -153,6 +153,36 @@ The demonstration provisions three riders and two restaurants, submits GPS pings
 
 DISPATCH_ENABLED gates the background loops. All instances sharing the database and Redis should use compatible settings. Dispatch requires Redis 7 with Streams, Lua, XAUTOCLAIM and GEO access. Keep memory headroom and use no eviction. Poll and reclaim intervals affect recovery latency. Counters and timers under tomato.dispatch cover retries, capacity rejections, offer lifecycle, message failures and acceptance latency through the application's meter registry. Sensitive actuator endpoints remain private.
 
+## Phase 5 local demonstration
+
+Use an isolated Compose stack with EVAL_ENABLED=true and PAYMENT_WEBHOOK_SECRET exported. The default support mode is FALLBACK and needs no external key.
+
+```powershell
+docker compose up --build --wait --wait-timeout 180
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase5-smoke.ps1
+```
+
+Use the customer's bearer JWT for tracking and support. For the precise SSE and JSON contracts see [API contract](docs/API_CONTRACT.md). With curl, use `-N` for streaming and send the Authorization header. Reconnect after a stream closes with a valid token to get a fresh snapshot.
+
+| Setting | Default and purpose |
+|---|---|
+| TRACKING_ENABLED | true. Enables SSE and the Pub/Sub subscriber |
+| SSE_TIMEOUT_SECONDS | 900. Also bounded by JWT expiration |
+| SSE_HEARTBEAT_SECONDS | 10. Keep-alive comment interval |
+| SSE_MAX_CONNECTIONS / SSE_MAX_CONNECTIONS_PER_CUSTOMER | 256 / 4 per application instance |
+| TRACKING_RECONCILE_INTERVAL_SECONDS | 5. Authoritative refresh even if notifications are missed |
+| ETA_AVERAGE_SPEED_KMH | 20 |
+| ETA_ROAD_DISTANCE_MULTIPLIER | 1.3 |
+| ETA_PICKUP_BUFFER_SECONDS | 120 before pickup |
+| SUPPORT_PREPARATION_MINUTES / SUPPORT_DISPATCH_MINUTES / SUPPORT_DELIVERY_MINUTES | 30 / 15 / 45 for overdue stage flags |
+| AI_PROVIDER | FALLBACK. Set GROQ to opt in |
+| GROQ_API_KEY | Blank by default. Set through private environment configuration |
+| GROQ_MODEL | openai/gpt-oss-20b, configurable by account availability |
+| AI_TIMEOUT_SECONDS | 6 for the entire exchange |
+| AI_MAX_TOOL_CALLS / AI_MAX_RESPONSE_TOKENS | 4 / 128 |
+
+When using Groq, the customer question and limited operational tool facts are sent to Groq. Exact rider positions and customer identifiers are omitted from backend tool outputs. Hosted support can choose which part of the grounded answer to emphasize. The default deterministic provider offers the same backend facts without an outbound call. ETA is an estimate based on geometry and configured assumptions, without traffic data.
+
 ## Deployment readiness
 
 The multi-stage Dockerfile produces a non-root Java 21 image. The app and its health check use PORT. Compose is the local setup with fixed internal URLs and port 8080. For a standalone host supply external PostgreSQL JDBC and Redis URLs, database credentials and distinct secrets. Ensure the database role can apply migrations and Redis supports GEOSEARCH, ZMSCORE, TIME and Lua with the required read and write permissions. Health depends on both services. Swagger and health are public. Disable evaluation outside isolated test deployments.
@@ -167,4 +197,4 @@ Run `./mvnw clean verify` (Windows `.\mvnw.cmd clean verify`) with Docker runnin
 
 Phase 3 clean verification passed 45 tests (32 preserved, 13 new, zero skipped). The final local 10-thread burst completed 200 pings for 100 riders in 2.461 seconds. The Compose demonstration checked movement, cleanup, return and the full Phase 2 workflow. See [verification details](docs/AI_USAGE_LOG.md).
 
-Tracking and AI endpoints remain planned. The official concurrency scenario and production deployment remain pending. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).
+Tracking and support are available. Hosted Groq is optional. The official concurrency scenario and production deployment remain pending. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).

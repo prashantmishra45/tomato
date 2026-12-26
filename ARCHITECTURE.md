@@ -18,17 +18,18 @@ flowchart LR
   Worker --> OffersLookup[Candidate check]
   Worker --> Offers
   Worker --> Jobs[(Durable dispatch jobs)]
-  subgraph Planned
-    Events[Pub/Sub] --> SSE
-    Support --> Tools
-  end
+  Events[Pub/Sub] --> SSE
+  Support --> Tools
   MVC --> GPS[Authenticated rider ping]
   GPS --> PG
   GPS --> GEO[Location index and heartbeats]
   Discovery --> GEO
   Discovery --> PG
   OffersLookup -.-> Discovery
-  MVC -.-> Support
+  MVC --> Support
+  MVC --> SSE
+  SSE --> PG
+  SSE --> GEO
   Orders --> PG
   Outbox --> PG
   Offers --> PG
@@ -93,5 +94,10 @@ Discovery scans ranked candidates without a small top-N cutoff. Each candidate a
 
 Business locks are orders, riders, offers, then assignments. The order lock also serializes business changes to its job. Job writes occur after business checks and locks. The relay takes only the job lock or the outbox lock in separate transactions. DB clock_timestamp() after the required locks governs deadlines. After the Redis call, a materialized CTE in the conditional UPDATE captures one PostgreSQL timestamp. The same value determines whether the PENDING offer is still open and records accepted_at, assigned_at and acceptance latency. Expiry also rechecks under lock and schedules durable work in the same transaction. Accepting the same offer twice returns the existing assignment. Delivery releases the assignment and decrements the rider count within the order transition transaction. The existing bounded retry loop sees the freed slot.
 
-## Planned tracking
-- Pub/Sub may lose events. Rebuild SSE snapshots on reconnect. Scope tools and subscriptions to the authenticated owner. Never use model output as order truth.
+## Phase 5 tracking and support
+
+Tracking loads ownership, lifecycle, assignment and dispatch state in one SQL statement. It queries only the assigned rider's live Redis location for a nonterminal order. A last-seen timestamp can be retained for an offline rider. Its position and ETA are suppressed. Redis failures return SQL facts with unknown location. ETA adds rider-to-pickup and pickup-to-destination before pickup and uses rider-to-destination after pickup. It applies an assumed road multiplier, speed and, before pickup, a pickup buffer.
+
+Order, payment and assignment mutations enqueue UUID invalidations after commit. Rider pings enqueue invalidations after the Redis write. Redis Pub/Sub uses separate order and rider channels. Bounded queues prevent publication and delivery from growing without limit. Subscriptions are indexed by order and rider. Eight shared delivery workers serialize reads and sends per subscription. Each event carries fresh state, so rapid intermediate transitions may be coalesced. Periodic reconciliation recovers dropped notifications and unobserved dispatch changes. Keep-alive comments help detect disconnects. Connection timeouts and JWT expiry bound stream lifetime. Gateways and container write timeouts still matter under heavy slow-client traffic.
+
+Support reuses the owner-checked snapshot. The deterministic classifier combines lifecycle, payment, active offers, job state and rider presence. Thresholds flag overdue lifecycle stages without attributing a cause. Groq is optional and limited to four simultaneous exchanges per process. Allowlisted tools accept empty arguments and read a minimal view of the authorized snapshot. No exact coordinates, identity IDs or secret values are inserted into tool results. The model can select a focus label to order the answer. Backend templates render every factual claim. Provider failure falls back to deterministic selection. No new persistence or migration is needed.
