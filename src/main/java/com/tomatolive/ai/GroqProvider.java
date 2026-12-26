@@ -37,6 +37,9 @@ final class GroqProvider implements AiProvider {
     }
 
     @Override
+    public boolean mayWaitForNetwork() { return true; }
+
+    @Override
     public Selection select(String question, Tools tools) {
         if (!calls.tryAcquire()) return fallback.select(question, tools);
         long start = System.nanoTime();
@@ -102,10 +105,10 @@ final class GroqProvider implements AiProvider {
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(Map.of(
                         "model", settings.model(), "messages", messages, "tools", DEFINITIONS, "tool_choice", choice,
                         "max_completion_tokens", settings.maxResponseTokens())))).build();
-        var pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+        var pending = client.sendAsync(request, info -> new BoundedBodySubscriber(65536));
         try {
             var response = pending.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-            if (response.statusCode() != 200 || response.body().length > 65536) throw new IllegalArgumentException();
+            if (response.statusCode() != 200) throw new IllegalArgumentException();
             var message = mapper.readTree(response.body()).at("/choices/0/message");
             if (!message.isObject()) throw new IllegalArgumentException();
             return message;

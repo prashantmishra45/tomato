@@ -52,6 +52,24 @@ class SupportServiceTest {
         verifyNoMoreInteractions(tracking);
     }
 
+    @Test void refreshesOwnerCheckedFactsWhenProviderWaits() {
+        when(tracking.current(owner, order)).thenReturn(facts(OrderStatus.READY, "WAITING", 1),
+                facts(OrderStatus.DELIVERED, "ASSIGNED", 0));
+        AiProvider provider = new AiProvider() {
+            @Override public boolean mayWaitForNetwork() { return true; }
+            @Override public Selection select(String question, Tools tools) {
+                return new Selection(Focus.STATUS, Mode.FALLBACK);
+            }
+        };
+        var answer = new SupportService(tracking, classifier, provider, new SimpleMeterRegistry())
+                .ask(owner, order, "Where?");
+        assertThat(answer.status()).isEqualTo(OrderStatus.DELIVERED);
+        assertThat(answer.answer()).contains("has been delivered");
+        assertThat(answer.factsAsOf()).isNotNull();
+        assertThat(answer.riderLocation()).isNull();
+        verify(tracking, times(2)).current(owner, order);
+    }
+
     @Test void classifiesStageAndOverdueSeparately() {
         assertThat(classifier.classify(facts(OrderStatus.ACCEPTED, null, 2)))
                 .isEqualTo(new DelayClassifier.Assessment(DelayClassifier.Category.FOOD_PREPARATION, false));

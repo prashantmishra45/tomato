@@ -10,6 +10,12 @@ import java.util.UUID;
 public record TrackingSnapshot(UUID orderId, OrderStatus status, PaymentStatus paymentStatus,
         UUID riderId, EtaService.Point riderLocation, Boolean riderOnline, Instant riderLastSeen,
         Long etaSeconds, Long etaMinutes, Instant etaUpdatedAt, Instant trackingUpdatedAt,
-        String dispatchState, Instant statusSince) {
+        String dispatchState, Instant statusSince, Double remainingDistanceKm) {
+    public TrackingSnapshot(UUID orderId, OrderStatus status, PaymentStatus paymentStatus, UUID riderId,
+            EtaService.Point riderLocation, Boolean riderOnline, Instant riderLastSeen, Long etaSeconds,
+            Long etaMinutes, Instant etaUpdatedAt, Instant trackingUpdatedAt, String dispatchState, Instant statusSince) {
+        this(orderId, status, paymentStatus, riderId, riderLocation, riderOnline, riderLastSeen, etaSeconds,
+                etaMinutes, etaUpdatedAt, trackingUpdatedAt, dispatchState, statusSince, null);
+    }
     public boolean terminal() { return status == OrderStatus.DELIVERED || status == OrderStatus.CANCELLED; }
 }

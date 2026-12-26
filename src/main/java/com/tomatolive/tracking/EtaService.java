@@ -16,13 +16,22 @@ public class EtaService {
     public EtaService(TrackingSettings settings) { this.settings = settings; }
 
     public Long estimate(OrderStatus status, Point rider, Point pickup, Point destination) {
+        return secondsForDistance(status, remainingDistanceKm(status, rider, pickup, destination));
+    }
+
+    Long secondsForDistance(OrderStatus status, Double distance) {
+        if (distance == null) return null;
+        return (long) Math.ceil(distance * 3600 / settings.averageSpeedKmh())
+                + (status == OrderStatus.PICKED_UP ? 0 : settings.pickupBufferSeconds());
+    }
+
+    public Double remainingDistanceKm(OrderStatus status, Point rider, Point pickup, Point destination) {
         if (rider == null || destination == null || !rider.valid() || !destination.valid()) return null;
         if (status != OrderStatus.READY && status != OrderStatus.PICKED_UP) return null;
         if (status == OrderStatus.READY && (pickup == null || !pickup.valid())) return null;
         boolean pickedUp = status == OrderStatus.PICKED_UP;
         double distance = pickedUp ? distance(rider, destination) : distance(rider, pickup) + distance(pickup, destination);
-        return (long) Math.ceil(distance * settings.roadMultiplier() * 3600 / settings.averageSpeedKmh())
-                + (pickedUp ? 0 : settings.pickupBufferSeconds());
+        return distance * settings.roadMultiplier();
     }
 
     private static double distance(Point a, Point b) {

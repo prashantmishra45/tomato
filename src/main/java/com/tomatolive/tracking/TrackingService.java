@@ -55,11 +55,12 @@ public class TrackingService {
             }
         }
         var point = Boolean.TRUE.equals(online) ? new EtaService.Point(live.lat(), live.lng()) : null;
-        Long seconds = eta.estimate(facts.status(), point, facts.pickup(), facts.destination());
+        Double remainingKm = eta.remainingDistanceKm(facts.status(), point, facts.pickup(), facts.destination());
+        Long seconds = eta.secondsForDistance(facts.status(), remainingKm);
         Instant now = clock.instant();
         Instant seen = live == null ? null : live.lastSeen();
         Instant etaUpdated = seconds == null ? null : seen.isAfter(facts.since()) ? seen : facts.since();
         return new TrackingSnapshot(orderId, facts.status(), facts.payment(), facts.rider(), point, online,
-                seen, seconds, seconds == null ? null : (seconds + 59) / 60, etaUpdated, now, facts.dispatch(), facts.since());
+                seen, seconds, seconds == null ? null : (seconds + 59) / 60, etaUpdated, now, facts.dispatch(), facts.since(), remainingKm);
     }
 }

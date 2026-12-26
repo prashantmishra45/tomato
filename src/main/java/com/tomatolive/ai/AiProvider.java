@@ -13,5 +13,7 @@ public interface AiProvider {
         Map<String, ?> execute(String name, JsonNode arguments);
     }
 
+    default boolean mayWaitForNetwork() { return false; }
+
     Selection select(String question, Tools tools);
 }

@@ -98,6 +98,25 @@ class GroqProviderTest {
         assertThat(count).hasValue(2);
     }
 
+    @Test void fallsBackOnOversizedChunkedProviderResponse() {
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try (var output = exchange.getResponseBody()) {
+                byte[] chunk = new byte[4096];
+                for (int i = 0; i < 20; i++) {
+                    output.write(chunk);
+                    output.flush();
+                }
+            } catch (java.io.IOException ignored) {
+                // The client can cancel the chunked response before the server finishes writing it.
+            }
+        });
+        server.start();
+        assertThat(groq(5, 2).select("Where?", (name, args) -> {
+            throw new AssertionError("Invalid response must not execute a tool");
+        }).mode()).isEqualTo(AiProvider.Mode.FALLBACK);
+    }
+
     @Test void disabledOrMissingKeyChoosesDeterministicProvider() {
         var settings = new AiSettings(AiSettings.Provider.GROQ, "", "test-model", 5, 2, 64);
         assertThat(new AiConfig().aiProvider(settings, mapper, new SimpleMeterRegistry())

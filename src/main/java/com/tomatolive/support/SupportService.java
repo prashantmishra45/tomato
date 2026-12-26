@@ -8,12 +8,15 @@ import com.tomatolive.tracking.*;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Service;
 import java.util.*;
+import java.time.Instant;
+import java.util.concurrent.TimeUnit;
 
 @Service
 class SupportService {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record Answer(UUID orderId, String answer, DelayClassifier.Category delayCategory,
-                  boolean stageOverdue, Long etaSeconds) {}
+                  boolean stageOverdue, Long etaSeconds, OrderStatus status, EtaService.Point riderLocation,
+                  Boolean riderOnline, Instant riderLastSeen, Double remainingDistanceKm, Instant factsAsOf) {}
 
     private final TrackingService tracking;
     private final DelayClassifier delays;
@@ -28,6 +31,15 @@ class SupportService {
     }
 
     Answer ask(UUID customer, UUID order, String question) {
+        long start = System.nanoTime();
+        try {
+            return answer(customer, order, question);
+        } finally {
+            metrics.timer("tomato.support.latency").record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private Answer answer(UUID customer, UUID order, String question) {
         // Scope resolution and owner authorization must succeed before the provider receives anything.
         var facts = tracking.current(customer, order);
         var delay = delays.classify(facts);
@@ -44,7 +56,15 @@ class SupportService {
             };
         });
         metrics.counter("tomato.ai.answer", "provider", choice.mode().name()).increment();
-        return new Answer(order, render(facts, delay, choice.focus()), delay.category(), delay.stageOverdue(), facts.etaSeconds());
+        var latest = provider.mayWaitForNetwork() ? tracking.current(customer, order) : facts;
+        var assessment = latest == facts ? delay : delays.classify(latest);
+        return new Answer(order, render(latest, assessment, choice.focus()), assessment.category(),
+                assessment.stageOverdue(), latest.etaSeconds(), latest.status(), latest.riderLocation(),
+                latest.riderOnline(), latest.riderLastSeen(), roundedDistance(latest), latest.trackingUpdatedAt());
+    }
+
+    private Double roundedDistance(TrackingSnapshot facts) {
+        return facts.remainingDistanceKm() == null ? null : Math.round(facts.remainingDistanceKm() * 100) / 100.0;
     }
 
     private String render(TrackingSnapshot facts, DelayClassifier.Assessment delay, AiProvider.Focus focus) {
@@ -72,6 +92,8 @@ class SupportService {
         String estimate = facts.etaSeconds() == null ? "An updated ETA is unavailable."
                 : facts.etaSeconds() == 0 ? "The rider's recorded location is at your destination. The delivery is still in progress."
                 : "The current arrival estimate is about " + facts.etaMinutes() + (facts.etaMinutes() == 1 ? " minute." : " minutes.");
+        Double km = roundedDistance(facts);
+        if (km != null) detail += String.format(Locale.ROOT, " Estimated remaining route distance is %.2f km.", km);
         String late = delay.stageOverdue() ? " This stage has exceeded its usual time threshold. The underlying cause is unknown." : "";
         return switch (focus) {
             case ETA -> estimate + " " + stage + " " + detail + late;
