@@ -17,4 +17,6 @@ Use constructor injection, thin controllers, validated records, services with ex
 
 Preserve Phase 2 invariants. Always derive the customer from JWT. Keep idempotency in PostgreSQL and read the winner in a separate READ COMMITTED statement. Lock the order first for payment, cancellation and status changes. Verify signatures before JSON parsing. Preserve payment evidence after cancellation. READY, history and its unique outbox event must commit together. Do not enable rider order access without checking a real assignment. Keep V1–V4 immutable.
 
+Use Redis TIME for location freshness. Keep both location keys in the {riders} hash slot and update them together. Never use seed coordinates to establish presence. Apply age < timeout independently of cleanup, check live SQL capacity in batches and limit after filtering. Discovery is advisory. Revalidate on assignment. Do not expose arbitrary rider locations.
+
 Run wrapper tests including Testcontainers and add tests for failure paths and races. Inspect diffs and secrets before each focused conventional commit. Preserve history. Update progress, API assumptions and AI log with evidence. Record blocked checks honestly. Never claim human review without confirmation.

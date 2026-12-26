@@ -1,6 +1,6 @@
 # Tomato Live
 
-A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
+A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 3 adds authenticated rider pings, Redis GEO, heartbeat expiry and internal nearest-rider discovery. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
 
 Java 21, Spring Boot 3.5, Maven Wrapper, MVC, Validation, Security OAuth2 resource server, BCrypt, Spring Data JPA, Flyway, PostgreSQL 16, Spring Data Redis, Redis 7, springdoc and Actuator. Tests use JUnit 5, Mockito and Testcontainers.
 
@@ -40,6 +40,9 @@ On Unix use `./mvnw spring-boot:run`. A hosted deployment can run the image dire
 | Environment | Meaning |
 |---|---|
 | DB_URL, DB_USER, DB_PASSWORD | JDBC PostgreSQL URL (default jdbc:postgresql://localhost:5432/tomato), user (tomato), required password |
+| RIDER_OFFLINE_TIMEOUT_SECONDS | Default 60, range 1–3600. Offline at the cutoff |
+| RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS | Default 15, range 1–3600. Up to 256 stale riders per run per instance |
+| DISPATCH_SEARCH_RADIUS_KM | Default 5, range 0.001–100. Project assumption for internal searches |
 | REDIS_URL | Defaults to redis://localhost:6379. Use rediss:// for TLS |
 | PORT | HTTP port defaults to 8080. Compose maps 8080 |
 | JWT_SECRET | Required Base64 of at least 32 cryptographically random bytes for HS256 |
@@ -78,7 +81,7 @@ curl -sS "$base/api/eval/actors" -H 'Content-Type: application/json' \
   -d '{"riders":100,"restaurants":5,"customers":20,"near":{"lat":23.3441,"lng":85.3096},"rider_capacity":2}'
 ```
 
-**Anyone with network access can create persistent actors and obtain their tokens while enabled.** Restrict network access, use a disposable database and separate signing key, and turn the flag off after evaluation. Existing tokens remain valid until expiry or key rotation. Actors have no password login. Seed coordinates within 0.005 degrees on each axis do not make riders online. Phase 3 will require authenticated location pings every five seconds and expire eligibility after 60 seconds of silence.
+**Anyone with network access can create persistent actors and obtain their tokens while enabled.** Restrict network access, use a disposable database and separate signing key, and turn the flag off after evaluation. Existing tokens remain valid until expiry or key rotation. Actors have no password login. Seed coordinates within 0.005 degrees on each axis do not make riders online. Send authenticated pings about every five seconds. Eligibility expires after 60 seconds of silence by default.
 
 ## Phase 2 local demonstration
 
@@ -99,10 +102,41 @@ The script checks creation and retry, rejection before payment, a raw signed web
 
 INR totals are mock client prices. Production pricing needs an authoritative menu. Successful payments on cancelled orders stay recorded. Refunds are unsupported. READY only persists a dispatch event. No relay runs yet and pickup and delivery require a future assignment.
 
+## Phase 3 local demonstration
+
+Start with the isolated Compose setup above and export PAYMENT_WEBHOOK_SECRET into the same PowerShell session used to run the script. Set EVAL_ENABLED only on this isolated stack. The script modifies only its own generated riders and runs the Phase 2 demonstration afterward. Use the default heartbeat and cleanup settings or a shorter cleanup interval.
+
+```powershell
+$env:EVAL_ENABLED='true'
+$env:RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS='3'
+docker compose up --build --wait --wait-timeout 180
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase3-smoke.ps1
+$env:EVAL_ENABLED='false'
+Remove-Item Env:RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS
+docker compose up -d app
+```
+
+The script creates three riders, sends two rounds of pings, checks GEO positions and heartbeat scores, ages a test heartbeat, checks the Redis freshness rule, waits for scheduled removal and sends a return ping. LocationApiTest separately tests internal discovery before cleanup. No location read route is public.
+
+For individual updates use the generated rider ID and its own token.
+
+```bash
+curl -sS "$base/api/riders/$RIDER_ID/location" -H "Authorization: Bearer $RIDER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"lat":23.3441,"lng":85.3096}'
+```
+
+Coordinates must be JSON numbers within ±85.05112878 latitude and ±180 longitude. The service looks up the rider in PostgreSQL and writes only to Redis. See [architecture](ARCHITECTURE.md) for the two Redis keys, Lua scripts and candidate filtering. A candidate has no reservation.
+
+## Deployment readiness
+
+The multi-stage Dockerfile produces a non-root Java 21 image. The app and its health check use PORT. Compose is the local setup with fixed internal URLs and port 8080. For a standalone host supply external PostgreSQL JDBC and Redis URLs, database credentials and distinct secrets. Ensure the database role can apply migrations and Redis supports GEOSEARCH, ZMSCORE, TIME and Lua with the required read and write permissions. Health depends on both services. Swagger and health are public. Disable evaluation outside isolated test deployments.
+
+Before a public launch, provision TLS, private backing services, secret rotation, PostgreSQL backups and Redis memory monitoring. Confirm clock synchronization, service connectivity, proxy behavior and peak latency on the target host. No external deployment or managed-service compatibility test has been performed.
+
 ## Verify and track scope
 
 Run `./mvnw clean verify` (Windows `.\mvnw.cmd clean verify`) with Docker running. Testcontainers starts disposable databases. For isolated security unit tests use `./mvnw -Dtest=SecurityTest test`.
 
-Phase 2 local verification passed 32 tests (12 preserved and 20 new, zero skipped) and the Compose demonstration confirmed one unpublished event. See [verification details](docs/AI_USAGE_LOG.md).
+Phase 3 clean verification passed 45 tests (32 preserved, 13 new, zero skipped). The final local 10-thread burst completed 200 pings for 100 riders in 2.461 seconds. The Compose demonstration checked movement, cleanup, return and the full Phase 2 workflow. See [verification details](docs/AI_USAGE_LOG.md).
 
-No GPS ingestion, dispatch, tracking or AI endpoints yet. No load testing or production deployment yet. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).
+No dispatch, tracking or AI endpoints yet. The official concurrency scenario and production deployment remain pending. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).

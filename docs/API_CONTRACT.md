@@ -13,7 +13,7 @@ GET /docs opens Swagger UI publicly. POST /api/eval/actors is public when enable
 
 ### Evaluator paths
 
-Order creation, reads, status and webhook are live. Rider, tracking and support routes remain planned.
+Order creation, reads, status and webhook are live. Authenticated rider location ingestion is live. Offers, tracking and support routes remain planned.
 
 | Method and path | Required behavior |
 |---|---|
@@ -37,7 +37,7 @@ X-Signature: t=UNIX_SECONDS,v1=HEX_SIGNATURE. Compute HMAC-SHA256 with PAYMENT_W
 
 ## Project assumptions
 
-UUID strings identify both accounts and profiles. Use Authorization: Bearer <token>. Evaluation returns 200, disabled returns 404. Each count is 0–500 with at least one actor overall. Capacity is 1–20. Latitude is −90 to 90 and longitude −180 to 180 inclusive. Redis GEO latitude limits will require explicit handling at ingestion in Phase 3. The project choices below apply until superseded by an official contract. EVAL_MAX_ACTORS defaults to 1500 combined.
+UUID strings identify both accounts and profiles. Use Authorization: Bearer <token>. Evaluation returns 200, disabled returns 404. Each count is 0–500 with at least one actor overall. Capacity is 1–20. Latitude is −90 to 90 and longitude −180 to 180 inclusive. The narrower Redis GEO bounds below apply to rider pings and pickup searches. The project choices below apply until superseded by an official contract. EVAL_MAX_ACTORS defaults to 1500 combined.
 
 POST /api/auth/register (201) takes email, password and role. RIDER adds capacity and RESTAURANT adds lat and lng. POST /api/auth/login (200) takes email and password. Both return id, role and token. GET /api/auth/me returns caller id and role. GET /api/admin/me adds an ADMIN check. GET /actuator/health is public. Application errors contain status, error and message.
 
@@ -120,3 +120,37 @@ Send JSON using the exact event example above with a real UUID. No JWT required.
 - 409 for a processed provider ID or another success on a paid order. No second payment is applied.
 
 The payment remains recorded if cancellation happens before or after verification. A late matching payment updates payment_status only. No reactivation, automated refund or claim of refund. See scripts/phase2-smoke.ps1 for byte-exact signing and a full demonstration.
+
+## Phase 3 rider location
+
+### POST /api/riders/{id}/location
+
+Use Authorization: Bearer <rider-token> and Content-Type: application/json. The evaluator path is fixed. The minimal body and successful response are project choices.
+
+```json
+{"lat":23.3441,"lng":85.3096}
+```
+
+Example HTTP 200 response
+
+```json
+{
+  "rider_id":"bb0b50f6-484c-49ba-a882-78fc22a81149",
+  "lat":23.3441,
+  "lng":85.3096,
+  "online":true,
+  "last_seen":"2026-12-26T08:00:00.123Z"
+}
+```
+
+Use finite JSON numbers only. Latitude must be within ±85.05112878 and longitude within ±180 inclusive. Unsupported locations are rejected without clamping. The response echoes the submitted numeric coordinates and the exact Redis heartbeat in UTC. Subsequent internal reads reflect GEO precision. Additional identity or time fields have no authority.
+
+| Status | Meaning |
+|---|---|
+| 400 | Invalid JSON, UUID, missing coordinates, quoted numbers or out-of-coverage values |
+| 401 | Missing, invalid or expired bearer token |
+| 403 | Wrong role or different rider ID |
+| 404 | Matching authenticated subject has no valid persistent rider profile |
+| 503 | Redis location operation failed or timed out |
+
+For a valid payload the role check precedes ownership and the profile lookup. Send another ping about every five seconds. An evaluator seed alone does not establish presence. At 60 seconds of silence by default a rider becomes offline whether or not cleanup has run. An authenticated ping restores presence. There is no public snapshot or rider discovery API.

@@ -17,7 +17,12 @@ States are NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED and BLOCKED. VERIFIED
 | Phase 2 migrations and actor batch limit | VERIFIED | Flyway V1–V4 on PostgreSQL 16, aggregate limit and 125-actor batch tests |
 | M6 raw signature, freshness, deduplication and payment effects | VERIFIED | WebhookVerifierTest, OrderApiTest and signed smoke test |
 | READY transactional outbox | VERIFIED | Concurrency, forced failure rollback and direct SQL check. Relay deferred to Phase 4 |
-| M3 GEO, heartbeats, offline and eligibility filters | NOT STARTED | Phase 3 |
+| M3 authorized rider pings, movement and GEO indexing | VERIFIED | LocationApiTest and Compose demonstration |
+| M3 heartbeat cutoff and atomic cleanup | VERIFIED | LocationSettingsTest, race with two cleaners, bounded batches and scheduled smoke check |
+| M3 internal snapshots and distance-ordered discovery | VERIFIED | Missing heartbeats and profiles, stale, full, tie and limit cases in LocationApiTest |
+| M3 Redis failure handling | VERIFIED | Wrong-type preflight and stopped Testcontainers Redis |
+| M3 initial workload | VERIFIED | 100 real evaluator riders, two pings each, both Redis indexes and 100 candidates checked |
+| Local deployment readiness review | IMPLEMENTED | README records external service requirements and remaining production checks |
 | M4 Streams jobs, nearest rider, expiry, retries, recovery, capacity and assignment locks | NOT STARTED | Phase 4 |
 | M5 owner SSE, live status, position and ETA | NOT STARTED | Phase 5 |
 | M7 grounded tool calling, ownership and delay classification | NOT STARTED | Phase 5 |
