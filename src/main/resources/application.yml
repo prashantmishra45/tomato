@@ -30,6 +30,10 @@ management:
   endpoint.health.show-details: never
 springdoc.swagger-ui.path: /docs
 tomato:
+  location:
+    offline-timeout-seconds: ${RIDER_OFFLINE_TIMEOUT_SECONDS:60}
+    cleanup-interval-seconds: ${RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS:15}
+    search-radius-km: ${DISPATCH_SEARCH_RADIUS_KM:5}
   payment:
     secret: ${PAYMENT_WEBHOOK_SECRET:}
     tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
