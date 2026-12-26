@@ -37,7 +37,7 @@ class GroqProviderTest {
     @Test void runsStructuredToolsAndSendsOnlyTheirResultsBack() throws Exception {
         byte[] first = response(Map.of("tool_calls", List.of(call("a", "get_order_status", "{}"),
                 call("b", "get_delivery_eta", "{}"))));
-        byte[] second = response(Map.of("content", "ETA"));
+        byte[] second = response(Map.of("content", "{\"focus\":\"ETA\"}"));
         var requests = new java.util.concurrent.CopyOnWriteArrayList<String>();
         server.createContext("/", exchange -> {
             requests.add(new String(exchange.getRequestBody().readAllBytes(), UTF_8));
@@ -47,7 +47,7 @@ class GroqProviderTest {
         });
         server.start();
         var calls = new ArrayList<String>();
-        var selected = groq(5, 2).select("When?", (name, args) -> {
+        var selected = groq(5, 4).select("When?", (name, args) -> {
             assertThat(args.isObject() && args.isEmpty()).isTrue();
             calls.add(name);
             return name.equals("get_delivery_eta") ? Map.of("eta_seconds", 123) : Map.of("status", "READY");
@@ -56,6 +56,7 @@ class GroqProviderTest {
         assertThat(calls).containsExactly("get_order_status", "get_delivery_eta");
         var outgoing = mapper.readTree(requests.get(1));
         assertThat(outgoing.path("tool_choice").asText()).isEqualTo("none");
+        assertThat(outgoing.at("/response_format/type").asText()).isEqualTo("json_object");
         assertThat(outgoing.at("/messages/4/content").asText()).contains("123");
     }
 

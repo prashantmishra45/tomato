@@ -45,7 +45,7 @@ tomato:
     model: ${GROQ_MODEL:openai/gpt-oss-20b}
     timeout-seconds: ${AI_TIMEOUT_SECONDS:6}
     max-tool-calls: ${AI_MAX_TOOL_CALLS:4}
-    max-response-tokens: ${AI_MAX_RESPONSE_TOKENS:128}
+    max-response-tokens: ${AI_MAX_RESPONSE_TOKENS:512}
   tracking:
     enabled: ${TRACKING_ENABLED:true}
     timeout-seconds: ${SSE_TIMEOUT_SECONDS:900}

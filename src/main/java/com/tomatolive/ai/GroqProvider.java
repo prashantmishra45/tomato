@@ -71,14 +71,14 @@ final class GroqProvider implements AiProvider {
                 """));
         messages.add(Map.of("role", "user", "content", question));
         int count = 0;
-        for (int round = 0; round <= settings.maxToolCalls(); round++) {
-            JsonNode message = request(messages, count == 0 ? "required" : count >= settings.maxToolCalls() ? "none" : "auto", deadline);
+        for (int round = 0; round < 2; round++) {
+            JsonNode message = request(messages, round == 0 ? "required" : "none", deadline);
             JsonNode requested = message.path("tool_calls");
             if (requested.isMissingNode() || requested.isNull() || (requested.isArray() && requested.isEmpty())) {
                 if (count == 0 || !message.path("content").isTextual()) throw new IllegalArgumentException();
-                return new Selection(Focus.valueOf(message.path("content").asText().strip()), Mode.GROQ);
+                return new Selection(focus(message.path("content").asText()), Mode.GROQ);
             }
-            if (!requested.isArray() || count + requested.size() > settings.maxToolCalls()) throw new IllegalArgumentException();
+            if (round != 0 || !requested.isArray() || count + requested.size() > settings.maxToolCalls()) throw new IllegalArgumentException();
             messages.add(Map.of("role", "assistant", "tool_calls", requested));
             var ids = new HashSet<String>();
             for (JsonNode call : requested) {
@@ -93,18 +93,29 @@ final class GroqProvider implements AiProvider {
                 metrics.counter("tomato.ai.tool.calls", "tool", name).increment();
                 messages.add(Map.of("role", "tool", "tool_call_id", id, "content", mapper.writeValueAsString(result)));
             }
+            messages.add(Map.of("role", "user", "content",
+                    "Return only a JSON object with one key named focus and one value STATUS, ETA, or DELAY."));
         }
         throw new IllegalArgumentException();
+    }
+
+    private Focus focus(String reply) throws java.io.IOException {
+        String trimmed = reply.strip();
+        if (!trimmed.startsWith("{")) return Focus.valueOf(trimmed);
+        JsonNode json = arguments.readTree(trimmed);
+        if (!json.isObject() || json.size() != 1 || !json.path("focus").isTextual()) throw new IllegalArgumentException();
+        return Focus.valueOf(json.path("focus").asText());
     }
 
     private JsonNode request(List<Object> messages, String choice, long deadline) throws Exception {
         long left = deadline - System.nanoTime();
         if (left <= 0) throw new TimeoutException();
+        var payload = new HashMap<String, Object>(Map.of("model", settings.model(), "messages", messages,
+                "tools", DEFINITIONS, "tool_choice", choice, "max_completion_tokens", settings.maxResponseTokens()));
+        if ("none".equals(choice)) payload.put("response_format", Map.of("type", "json_object"));
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofNanos(left))
                 .header("Authorization", "Bearer " + settings.apiKey()).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(Map.of(
-                        "model", settings.model(), "messages", messages, "tools", DEFINITIONS, "tool_choice", choice,
-                        "max_completion_tokens", settings.maxResponseTokens())))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload))).build();
         var pending = client.sendAsync(request, info -> new BoundedBodySubscriber(65536));
         try {
             var response = pending.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
