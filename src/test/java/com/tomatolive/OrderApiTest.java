@@ -263,4 +263,61 @@ class OrderApiTest extends ApiTestBase {
         check(pay(event(late)), 200);
         assertThat(read(late).get("status").asText()).isEqualTo("CANCELLED");
     }
+
+    private String accepted() {
+        String id = place();
+        check(pay(event(id)), 200);
+        check(change(id, kitchen, "ACCEPTED"), 200);
+        return id;
+    }
+
+    @Test
+    void readyIsRecordedOnceAndNoRiderCanBypassAssignment() throws Exception {
+        String id = accepted();
+        var results = race(6, i -> change(id, kitchen, "READY"));
+        assertThat(results.stream().filter(r -> r.getStatusCode().value() == 200).count()).isOne();
+        assertThat(results.stream().filter(r -> r.getStatusCode().value() == 409).count()).isEqualTo(5);
+        check(change(id, kitchen, "READY"), 409);
+        check(change(id, rider, "PICKED_UP"), 403);
+        check(change(id, rider, "DELIVERED"), 403);
+        check(change(id, admin(), "PICKED_UP"), 403);
+        check(change(id, kitchen, "CANCELLED"), 409);
+        assertThat(read(id).get("status").asText()).isEqualTo("READY");
+        assertThat(count("order_status_history where order_id=?", id)).isEqualTo(3);
+        assertThat(count("outbox_events where aggregate_id=?", id)).isOne();
+        assertThat(count("""
+                outbox_events where aggregate_id=? and event_type='ORDER_READY' and published_at is null
+                and payload->>'order_id'=aggregate_id::text and payload->>'event_id'=id::text
+                and payload->>'event_type'=event_type and payload->>'occurred_at' is not null
+                """, id)).isOne();
+    }
+
+    @Test
+    void competingReadyAndCancellationSerialize() throws Exception {
+        String id = accepted();
+        String admin = admin();
+        var results = race(2, i -> i == 0 ? change(id, kitchen, "READY") : change(id, admin, "CANCELLED"));
+        assertThat(results.stream().map(r -> r.getStatusCode().value()).toList()).containsExactlyInAnyOrder(200, 409);
+        String state = read(id).get("status").asText();
+        assertThat(state).isIn("READY", "CANCELLED");
+        assertThat(count("order_status_history where order_id=?", id)).isEqualTo(3);
+        assertThat(count("outbox_events where aggregate_id=?", id)).isEqualTo(state.equals("READY") ? 1 : 0);
+    }
+
+    @Test
+    void outboxWriteFailureRollsBackOrderAndHistory() {
+        String id = accepted();
+        sql.execute("alter table outbox_events add constraint simulate_failure check (aggregate_id <> '"
+                + UUID.fromString(id) + "')");
+        try {
+            check(change(id, kitchen, "READY"), 500);
+        } finally {
+            sql.execute("alter table outbox_events drop constraint simulate_failure");
+        }
+        assertThat(read(id).get("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(count("order_status_history where order_id=?", id)).isEqualTo(2);
+        assertThat(count("outbox_events where aggregate_id=?", id)).isZero();
+        check(change(id, kitchen, "READY"), 200);
+        assertThat(count("outbox_events where aggregate_id=?", id)).isOne();
+    }
 }

@@ -13,7 +13,10 @@ import java.util.UUID;
 public class OrderService {
     private final OrderRepository orders;
 
-    public OrderService(OrderRepository orders) {
+    private final OrderOutbox outbox;
+
+    public OrderService(OrderRepository orders, OrderOutbox outbox) {
+        this.outbox = outbox;
         this.orders = orders;
     }
 
@@ -29,6 +32,7 @@ public class OrderService {
         TransitionPolicy.require(previous, next, order.paymentStatus(), caller.role(), false);
         order.transition(next);
         orders.history(id, previous.name(), next.name(), caller.id());
+        if (next == OrderStatus.READY) outbox.ready(order);
         return View.of(order);
     }
 
