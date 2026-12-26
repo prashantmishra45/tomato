@@ -161,6 +161,8 @@ Before a public launch, provision TLS, private backing services, secret rotation
 
 ## Verify and track scope
 
+GitHub Actions uses Java 21, the Maven Wrapper and Docker-backed Testcontainers on pull requests and pushes to main.
+
 Run `./mvnw clean verify` (Windows `.\mvnw.cmd clean verify`) with Docker running. Testcontainers starts disposable databases. For isolated security unit tests use `./mvnw -Dtest=SecurityTest test`.
 
 Phase 3 clean verification passed 45 tests (32 preserved, 13 new, zero skipped). The final local 10-thread burst completed 200 pings for 100 riders in 2.461 seconds. The Compose demonstration checked movement, cleanup, return and the full Phase 2 workflow. See [verification details](docs/AI_USAGE_LOG.md).

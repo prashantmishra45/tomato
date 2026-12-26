@@ -46,3 +46,11 @@ The user confirmed the reviewed baseline at e67d455. Codex created a feature bra
 - The isolated Compose smoke ran with an eight-second offer window. It delivered five orders, including three parallel READY requests, with three riders and two restaurants. SQL verified five distinct assignments, all released, with no active slots remaining. The smoke script also checked that the three parallel offers went to distinct capacity-one riders. Removed only the temporary stack and volume.
 - Final `.\mvnw.cmd -B -ntp clean verify` passed 51 tests including all 45 baseline tests and six dispatch tests, with zero failures, errors or skips.
 - The official 300-order scenario, distributed process-crash testing, production performance and public deployment remain pending.
+
+## Phase 4 independent review follow-up
+
+The user reported independent conditional approval of 8e856179cc1520f959ad649a84185a24a02d20e6 and requested a narrow corrective pass on PR #1. Codex moved the final acceptance timestamp into the conditional PostgreSQL statement, preserved all migrations, added lock-coordinated regression tests, defined a Java 21 GitHub Actions check and documented Phase 6 discovery and contention measurements.
+
+- The first expanded test pass found an invalid test fixture that set expiry before creation. The fixture now sets both timestamps to represent a valid expired offer.
+- Final `.\mvnw.cmd -B -ntp clean verify` passed 54 tests including all 51 prior tests, with zero failures, errors or skips. The three new cases observed real PostgreSQL blocking and verified acceptance winning, expiry winning, and a request waiting across the deadline. They checked the persisted offer, assignment and rider counter.
+- Rebuilt the image and ran `docker compose up --build --wait --wait-timeout 180` and `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase4-smoke.ps1` on isolated Compose with an eight-second smoke timeout. Five deliveries passed, including three parallel READY requests, with five distinct released assignments, zero pending slot violations and zero active slots remaining. Removed the temporary stack and volume.

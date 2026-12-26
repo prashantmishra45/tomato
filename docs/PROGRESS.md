@@ -24,7 +24,7 @@ States are NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED and BLOCKED. VERIFIED
 | M3 initial workload | VERIFIED | 100 real evaluator riders, two pings each, both Redis indexes and 100 candidates checked |
 | Local deployment readiness review | IMPLEMENTED | README records external service requirements and remaining production checks |
 | M4 Streams relay, retry and recovery | VERIFIED | Durable stream loss recovery, XAUTOCLAIM, malformed Redis key failure and duplicated delivery |
-| M4 nearest offers, expiry and assignment | VERIFIED | PostgreSQL and Redis integration tests and local Compose smoke |
+| M4 nearest offers, expiry and assignment | VERIFIED | 54-test clean verify and Compose smoke. Lock-coordinated tests cover both winners and a request blocked past its deadline |
 | M4 capacity and delivery release | VERIFIED | Parallel requests, SQL invariants and forced assignment rollback |
 | Phase 4 multi-instance and sustained load | NOT STARTED | Local races use concurrent workers on one process. Full load remains Phase 6 |
 | M5 owner SSE, live status, position and ETA | NOT STARTED | Phase 5 |

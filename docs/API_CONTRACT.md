@@ -171,4 +171,4 @@ Both routes require the RIDER role and a JWT whose subject equals the path rider
 {"order_id":"<uuid>","rider_id":"<uuid>","offer_id":"<uuid>","assignment_id":"<uuid>"}
 ```
 
-Offers expire exactly 30 seconds after creation by default. Acceptance uses database time and rejects at or after the deadline even if the expiry sweep has yet to run. The assigned rider may submit `{"status":"PICKED_UP"}` and then `{"status":"DELIVERED"}` on the existing order status route. Delivery releases capacity once. A repeated delivery receives 409.
+Offers expire exactly 30 seconds after creation by default. The conditional acceptance update checks PENDING status and uses one database timestamp for both the deadline predicate and the recorded acceptance. At or after the deadline it rejects acceptance even before the expiry sweep. The assigned rider may submit `{"status":"PICKED_UP"}` and then `{"status":"DELIVERED"}` on the existing order status route. Delivery releases capacity once. A repeated delivery receives 409.
