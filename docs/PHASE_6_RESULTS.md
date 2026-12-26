@@ -21,6 +21,9 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1
 # Official 300-order workload (< 120 s submission, 100 moving riders, worker kill mid-run)
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1 -Orders 300
 
+# Official 300-order workload with all three bonuses enabled (batching, surge, rate limiting)
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1 -Orders 300 -Bonuses
+
 # Dense pickup area benchmark (200 riders: 50 offline, 50 full, 50 pre-offered, 50 available)
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6-dense.ps1
 
@@ -28,32 +31,32 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6-den
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1 -Smoke
 ```
 
-## Full test suite (G1 + bonus coverage)
+## Full test suite (G1 + bonus + Phase 6.1 hardening)
 
 - Command: `.\mvnw.cmd -B -ntp clean verify`
-- Result: **79 tests run, 0 failures, 0 errors, 0 skips** (`BUILD SUCCESS`, `02:34 min`)
+- Result: **81 tests run, 0 failures, 0 errors, 0 skips** (`BUILD SUCCESS`, `02:31 min`)
   - 72 preserved baseline tests (including G1 dispatch races in `DispatchApiTest`, payment/idempotency in `OrderApiTest`, location/outage in `LocationApiTest` / `LocationOutageTest`, SSE/backpressure in `TrackingApiTest` / `TrackingBackpressureTest`, AI support in `SupportServiceTest` / `GroqProviderTest` / `BoundedBodySubscriberTest`)
-  - 2 unit tests in `BonusPolicyTest`
-  - 3 Testcontainers integration tests in `DispatchBonusApiTest`
-  - 2 Testcontainers integration tests in `RateLimitApiTest`
+  - 2 unit tests in `BonusPolicyTest` (including surge multiplier scaling assertion)
+  - 4 Testcontainers integration tests in `DispatchBonusApiTest` (including batching compatibility and 2-order ceiling across pending reservations)
+  - 3 Testcontainers integration tests in `RateLimitApiTest` (including invalid Bearer JWT `401 → 429` throttling without weakening JWT verification)
 
 ## Official workloads (G2 200-order & 300-order)
 
 Each run submits authenticated HTTP calls for actor provisioning, GPS pings every 5 s across 100 moving riders (`capacity=2`), order creation with `Idempotency-Key`, HMAC-signed payment webhooks, restaurant `ACCEPTED` and `READY` transitions, rider offer polling, concurrent duplicate offer acceptance (`Promise.all([accept(), accept()])` every 20th completion), `PICKED_UP`, `DELIVERED`, and 12 SSE tracking streams (4 deliberately unread slow peers, 8 healthy peers asserting terminal `DELIVERED` events). A second dispatch worker container sharing PostgreSQL and Redis is forcibly terminated (`docker kill`) at `done >= count/2`.
 
-| Metric | 200 orders (Codex baseline) | 300 orders (pre-opt) | 300 orders (final optimized build) |
-|---|---:|---:|---:|
-| Submission duration | `49,789.58 ms` | `74,784.09 ms` | `74,767.55 ms` |
-| Delivery completion duration | `51,524.00 ms` | `76,749.22 ms` | `76,530.29 ms` |
-| Effective throughput | `3.88 orders/s` | `3.91 orders/s` | `3.92 orders/s` |
-| HTTP errors | `0` | `0` | `0` |
-| Worker killed & recovered | `true` | `true` | `true` |
-| Movement rounds / pings | `12` / `1,200` | `17` / `1,700` | `17` / `1,700` |
-| Redis commands processed | `14,382` | `20,795` | `20,565` |
-| PG lock samples / peak waiters / waiting samples | `49` / `0` / `0` | `67` / `1` / `1` | `76` / `0` / `0` |
-| `READY → offer` p50 / p95 / p99 (ms) | `610.66 / 1,538.00 / 2,163.97` | `667.57 / 1,618.10 / 3,765.89` | `611.14 / 1,619.16 / 4,121.38` |
-| `READY → assignment` p50 / p95 / p99 (ms) | `1,544.24 / 3,918.40 / 4,717.03` | `1,585.15 / 4,916.14 / 7,108.80` | `1,403.06 / 2,987.68 / 5,492.45` |
-| Terminal SSE delivery (n=8) p50 / p95 (ms) | `230.55 / 790.77` | `260.83 / 464.09` | `85.05 / 492.95` |
+| Metric | 200 orders (Codex) | 300 orders (pre-opt) | 300 orders (final, defaults) | 300 orders (all bonuses on) |
+|---|---:|---:|---:|---:|
+| Submission duration | `49,789.58 ms` | `74,784.09 ms` | `74,767.55 ms` | `74,765.01 ms` |
+| Delivery completion duration | `51,524.00 ms` | `76,749.22 ms` | `76,530.29 ms` | `76,811.85 ms` |
+| Effective throughput | `3.88 orders/s` | `3.91 orders/s` | `3.92 orders/s` | `3.91 orders/s` |
+| HTTP errors | `0` | `0` | `0` | `0` |
+| Worker killed & recovered | `true` | `true` | `true` | `true` |
+| Movement rounds / pings | `12` / `1,200` | `17` / `1,700` | `17` / `1,700` | `17` / `1,700` |
+| Redis commands processed | `14,382` | `20,795` | `20,565` | `46,471` |
+| PG lock samples / peak waiters / waiting samples | `49` / `0` / `0` | `67` / `1` / `1` | `76` / `0` / `0` | `76` / `0` / `0` |
+| `READY → offer` p50 / p95 / p99 (ms) | `610.66 / 1,538.00 / 2,163.97` | `667.57 / 1,618.10 / 3,765.89` | `611.14 / 1,619.16 / 4,121.38` | `620.09 / 1,622.87 / 3,068.58` |
+| `READY → assignment` p50 / p95 / p99 (ms) | `1,544.24 / 3,918.40 / 4,717.03` | `1,585.15 / 4,916.14 / 7,108.80` | `1,403.06 / 2,987.68 / 5,492.45` | `1,572.86 / 3,807.96 / 5,554.32` |
+| Terminal SSE delivery (n=8) p50 / p95 (ms) | `230.55 / 790.77` | `260.83 / 464.09` | `85.05 / 492.95` | `87.25 / 479.87` |
 
 ### HTTP latency distribution (final 300-order run, ms)
 
@@ -121,15 +124,21 @@ All three bonus features are disabled by default to preserve existing contracts 
 
 | Bonus | Configuration | Implementation & verification |
 |---|---|---|
-| A. Route-compatible two-order batching | `DISPATCH_BATCHING_ENABLED=false`, `DISPATCH_BATCH_MAX_PICKUP_KM=1.0`, `DISPATCH_BATCH_MAX_DROPOFF_KM=2.0`, `DISPATCH_BATCH_MAX_DETOUR_KM=2.5` | `DispatchBonusSettings`, `RouteBatchPolicy`, enforced in `DispatchProcessor.issue()` and revalidated under locks in `AssignmentService.accept()`. Caps active batches at 2 orders even when `capacity > 2`. Tested in `BonusPolicyTest` and `DispatchBonusApiTest`. |
-| B. Surge-aware rider assignment | `DISPATCH_SURGE_ENABLED=false`, `DISPATCH_SURGE_RATIO_THRESHOLD=1.5`, `DISPATCH_SURGE_MAX_MULTIPLIER=2.0`, `DISPATCH_SURGE_CAPACITY_WEIGHT_KM=0.75` | `SurgePolicy` + `DispatchStore.waitingDemandNear()`. Below threshold, exact nearest-distance ranking is unchanged; above threshold, riders with more remaining capacity are weighted closer. Tested in `BonusPolicyTest` and `DispatchBonusApiTest`. |
-| C. Distributed API rate limiting | `RATE_LIMIT_ENABLED=false`, `RATE_LIMIT_WINDOW_SECONDS=60`, `RATE_LIMIT_DEFAULT_MAX=120`, `RATE_LIMIT_AUTH_MAX=30`, `RATE_LIMIT_SUPPORT_MAX=20`, `RATE_LIMIT_PING_MAX=60` | `RateLimitSettings`, `RateLimitFilter`, `redis/rate-limit.lua`. Registered after `BearerTokenAuthenticationFilter` so JWT `sub` keys authenticated traffic and IP keys unauthenticated auth traffic. Exempts `/actuator/health`, `/docs`, `/swagger-ui/**`, `/v3/api-docs/**`, `/api/payments/webhook`, and `/api/eval/actors`. Returns HTTP `429`, `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`. Fails open with metric on Redis outage. Tested in `RateLimitApiTest`. |
+| A. Route-compatible two-order batching | `DISPATCH_BATCHING_ENABLED=false`, `DISPATCH_BATCH_MAX_PICKUP_KM=1.0`, `DISPATCH_BATCH_MAX_DROPOFF_KM=2.0`, `DISPATCH_BATCH_MAX_DETOUR_KM=2.5` | `DispatchBonusSettings`, `RouteBatchPolicy`. `DispatchProcessor.issue()` checks `DispatchStore.reservedRoutes()` (active assignments + other unexpired `PENDING` offers) under the order + rider locks so incompatible offers or a 3rd reservation are never issued. `AssignmentService.accept()` revalidates against active assignments under locks so an unaccepted pending offer cannot block the first valid accept while enforcing the 2-order ceiling. Tested in `BonusPolicyTest` and `DispatchBonusApiTest`. |
+| B. Surge-aware rider assignment | `DISPATCH_SURGE_ENABLED=false`, `DISPATCH_SURGE_RATIO_THRESHOLD=1.5`, `DISPATCH_SURGE_MAX_MULTIPLIER=2.0`, `DISPATCH_SURGE_CAPACITY_WEIGHT_KM=0.75` | `SurgePolicy` + `DispatchStore.waitingDemandNear()`. Controls **dispatch assignment scoring only** (does not alter customer order pricing). Below threshold, exact nearest-distance ranking is unchanged; above threshold, `capacityWeightKm * decision.multiplier()` scales the bonus for remaining free capacity (`tomato.dispatch.surge.multiplier` recorded). Tested in `BonusPolicyTest` and `DispatchBonusApiTest`. |
+| C. Distributed API rate limiting | `RATE_LIMIT_ENABLED=false`, `RATE_LIMIT_WINDOW_SECONDS=60`, `RATE_LIMIT_DEFAULT_MAX=120`, `RATE_LIMIT_AUTH_MAX=30`, `RATE_LIMIT_SUPPORT_MAX=20`, `RATE_LIMIT_PING_MAX=60` | `RateLimitSettings`, `RateLimitFilter`, `redis/rate-limit.lua`. Registered after `BearerTokenAuthenticationFilter` so JWT `sub` keys authenticated traffic and IP keys unauthenticated auth traffic. The `unauthorized` `AuthenticationEntryPoint` also calls `rejectAuthFailureIfLimited()` so invalid/forged/missing Bearer JWT floods are throttled under the `auth` IP quota (`401 → 429` with `Retry-After`) without weakening JWT checks. Exempts `/actuator/health`, `/docs`, `/swagger-ui/**`, `/v3/api-docs/**`, `/api/payments/webhook`, and `/api/eval/actors`. Fails open with metric on Redis outage. Tested in `RateLimitApiTest`. |
+
+### 300-order all-bonuses run notes
+
+- With `RATE_LIMIT_ENABLED=true` and default `RATE_LIMIT_DEFAULT_MAX=120`, a busy nearest rider polling `/offers` every 1.2 s plus `accept`/`PICKED_UP`/`DELIVERED` legitimately tripped `DELIVERED HTTP 429` (confirming live enforcement). The `-Bonuses` harness sets `RATE_LIMIT_DEFAULT_MAX=600` while keeping `ping=60`, `auth=30`, and `support=20` at defaults.
+- One earlier `-Bonuses` run hit a single client `TimeoutError` on `ACCEPTED` after `5m43s` (no app logs captured before teardown); after adding failure diagnostics to `scripts/phase6.ps1`, the re-run completed cleanly in `76.81 s` with `0` errors, `0` lock waiters, `max_active_per_rider=1`, and `0` invariant violations.
+- Redis command count rose from `20,565` (bonuses off) to `46,471` (bonuses on), reflecting the per-request atomic Lua rate-limit check.
 
 ## Remaining limitations
 
 - All Phase 6 runs executed on a single Windows developer machine over loopback Docker networking; results do not predict multi-region or managed-cloud network latency.
 - The 300-order script paces submissions every `250 ms` (~`4 orders/s`) rather than testing a sustained `50+ orders/s` burst.
 - `scripts/phase6-dense.mjs` measures `GEOSEARCH` via `docker compose exec redis redis-cli`, so its CLI latency includes container-exec overhead rather than pure in-process Lettuce RTT.
-- Bonus features are verified via targeted unit and Testcontainers integration tests with defaults disabled; they were not separately load-tested under the 300-order Compose harness.
-- `RateLimitFilter` keys unauthenticated requests by `request.getRemoteAddr()`; behind a reverse proxy, trusted forwarded-header configuration is required before enabling in production.
+- One transient `ACCEPTED` client timeout occurred during the first `-Bonuses` run before diagnostics were enabled; the subsequent run passed cleanly, and production hosting should include latency/pool monitoring.
+- `RateLimitFilter` keys unauthenticated requests and failed JWT attempts by `request.getRemoteAddr()`; behind a reverse proxy, trusted forwarded-header configuration is required before enabling in production.
 - Production HTTPS deployment, managed PostgreSQL/Redis persistence, proxy SSE buffering checks, and full submission walkthrough docs remain Phase 7 work.

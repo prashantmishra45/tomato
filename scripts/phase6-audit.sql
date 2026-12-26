@@ -1,4 +1,4 @@
-﻿-- Run against the isolated database after all requests have completed.
+-- Run against the isolated database after all requests have completed.
 WITH events AS (
     SELECT rider_id, assigned_at AS at, 1 AS delta FROM assignments
     UNION ALL SELECT rider_id, released_at, -1 FROM assignments WHERE released_at IS NOT NULL
@@ -25,6 +25,7 @@ SELECT json_build_object(
   'assignments',(SELECT count(*) FROM assignments),
   'duplicates',(SELECT count(*)-count(DISTINCT order_id) FROM assignments),
   'capacity_violations',(SELECT count(*) FROM occupancy JOIN riders ON riders.id=rider_id WHERE slots>capacity),
+  'max_active_per_rider',(SELECT coalesce(max(slots),0) FROM occupancy),
   'reservation_violations',(SELECT count(*) FROM reservations JOIN riders ON riders.id=rider_id WHERE slots>capacity),
   'negative_counts',(SELECT count(*) FROM riders WHERE active_assignments<0),
   'accepted_expired',(SELECT count(*) FROM dispatch_offers WHERE accepted_at>=expires_at),

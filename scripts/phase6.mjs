@@ -1,4 +1,4 @@
-﻿// Invoke via phase6.ps1, which provisions and destroys the isolated Compose project.
+// Invoke via phase6.ps1, which provisions and destroys the isolated Compose project.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -28,7 +28,7 @@ async function request(label,path,actor,body,extra={}) {
             body:body===undefined?undefined:JSON.stringify(body), signal:AbortSignal.timeout(20000)});
         if (!response.ok) throw Error(label+' HTTP '+response.status);
         return await response.json();
-    } catch(error) { errors[label]=(errors[label]??0)+1; throw error; }
+    } catch(error) { errors[label]=(errors[label]??0)+1; console.error('REQUEST_FAILED', label, error?.name, error?.message); throw error; }
     finally { record(label,performance.now()-start); }
 }
 async function pool(items,width,fn) {

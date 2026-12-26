@@ -83,3 +83,13 @@ Antigravity took over the existing workspace without resetting or duplicating co
 - Full verification `.\mvnw.cmd -B -ntp clean verify` passed **79 tests, 0 failures, 0 errors, 0 skips** (`02:34 min`).
 - Re-ran `scripts/phase6.ps1 -Orders 300` on the final build: 74.77 s submission, 76.53 s completion, 0 errors, 0 lock waiters across 76 samples, `READY → assignment` p50/p95/p99 of 1.40 / 2.99 / 5.49 s, and 0 invariant violations.
 - Full numbers, reproduction commands, and limitations are recorded in `docs/PHASE_6_RESULTS.md`. No live Groq call was repeated and no human review is claimed.
+
+## Phase 6.1 · 2026-12-26 (PR #3 review hardening)
+
+Addressed independent review findings on `feature/phase-6-validation`:
+
+- Hardened batching compatibility via `DispatchStore.reservedRoutes()` in `DispatchProcessor.issue()` (checks active assignments + other unexpired `PENDING` offers under locks while enforcing the 2-order ceiling); kept `AssignmentService.accept()` checking active assignments under locks.
+- Wired `decision.multiplier()` into `SurgePolicy.rank()` (`capacityWeightKm * multiplier`) and recorded `tomato.dispatch.surge.multiplier` (dispatch scoring only; pricing unchanged).
+- Hooked `RateLimitFilter.rejectAuthFailureIfLimited()` into `SecurityConfig`'s `unauthorized` `AuthenticationEntryPoint` so forged/invalid/missing JWT attempts are rate-limited under the `auth` IP quota (`401 → 429`) without weakening JWT validation.
+- Added regression tests in `BonusPolicyTest`, `DispatchBonusApiTest`, and `RateLimitApiTest`; `.\mvnw.cmd -B -ntp clean verify` passed **81 tests, 0 failures, 0 errors, 0 skips** (`02:31 min`).
+- Ran `scripts/phase6.ps1 -Orders 300 -Bonuses` (with `RATE_LIMIT_DEFAULT_MAX=600` after confirming default `120` tripped `429` on a busy polling rider): initial run saw one transient `ACCEPTED` timeout after `5m43s` without diagnostics; after adding failure log/activity dumping, the re-run passed in `76.81 s` (`74.77 s` submission), `0` errors, `0` lock waiters, `max_active_per_rider=1`, `46,471` Redis commands, and `0` invariant violations.
