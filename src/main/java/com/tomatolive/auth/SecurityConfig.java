@@ -80,7 +80,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/docs", "/swagger-ui/**", "/v3/api-docs/**",
                                 "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
-                                "/api/eval/actors").permitAll()
+                                "/api/eval/actors", "/api/payments/webhook").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/orders/{id}")
+                            .hasAnyRole("CUSTOMER", "RESTAURANT", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/orders/{id}/status")
+                            .hasAnyRole("CUSTOMER", "RESTAURANT", "ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))

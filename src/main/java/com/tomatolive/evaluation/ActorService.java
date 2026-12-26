@@ -3,6 +3,9 @@ package com.tomatolive.evaluation;
 import com.tomatolive.auth.TokenService;
 import com.tomatolive.evaluation.ActorBatch.*;
 import com.tomatolive.user.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
@@ -14,13 +17,20 @@ public class ActorService {
     private final AccountService accounts;
     private final TokenService tokens;
 
-    public ActorService(AccountService accounts, TokenService tokens) {
+    private final int maxActors;
+
+    public ActorService(AccountService accounts, TokenService tokens,
+                        @Value("${tomato.eval-max-actors}") int maxActors) {
+        this.maxActors = maxActors;
         this.accounts = accounts;
         this.tokens = tokens;
     }
 
     @Transactional
     public ActorBatch provision(Request request) {
+        if (request.riders() + request.restaurants() + request.customers() > maxActors) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Actor batch exceeds configured limit");
+        }
         var riders = new ArrayList<RiderToken>();
         var restaurants = new ArrayList<Token>();
         var customers = new ArrayList<Token>();

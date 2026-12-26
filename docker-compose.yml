@@ -33,6 +33,7 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       JWT_TTL: ${JWT_TTL:-PT2H}
+      EVAL_MAX_ACTORS: ${EVAL_MAX_ACTORS:-1500}
       EVAL_ENABLED: ${EVAL_ENABLED:-false}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

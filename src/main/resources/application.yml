@@ -33,6 +33,7 @@ tomato:
   jwt:
     secret: ${JWT_SECRET}
     ttl: ${JWT_TTL:PT2H}
+  eval-max-actors: ${EVAL_MAX_ACTORS:1500}
   eval-enabled: ${EVAL_ENABLED:false}
   admin-email: ${ADMIN_EMAIL:}
   admin-password: ${ADMIN_PASSWORD:}
