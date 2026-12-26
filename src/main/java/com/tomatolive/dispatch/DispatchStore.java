@@ -122,6 +122,20 @@ class DispatchStore {
                 rs.getDouble(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4)), riderId);
     }
 
+    List<RouteBatchPolicy.Route> reservedRoutes(UUID riderId, UUID excludeOrderId, Instant now) {
+        return db.query("""
+                select o.pickup_lat, o.pickup_lng, o.delivery_lat, o.delivery_lng
+                from assignments a join orders o on o.id=a.order_id
+                where a.rider_id=? and a.released_at is null and o.id<>?
+                union all
+                select o.pickup_lat, o.pickup_lng, o.delivery_lat, o.delivery_lng
+                from dispatch_offers f join orders o on o.id=f.order_id
+                where f.rider_id=? and f.status='PENDING' and f.expires_at>? and f.order_id<>?
+                """, (rs, n) -> new RouteBatchPolicy.Route(
+                rs.getDouble(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4)),
+                riderId, excludeOrderId, riderId, Timestamp.from(now), excludeOrderId);
+    }
+
     int waitingDemandNear(double lat, double lng, double radiusKm) {
         double latDelta = radiusKm / 111.0;
         double lngDelta = radiusKm / Math.max(0.01, 111.0 * Math.cos(Math.toRadians(lat)));

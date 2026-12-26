@@ -86,6 +86,32 @@ class RateLimitApiTest extends ApiTestBase {
         }
     }
 
+    @Test
+    void rateLimitsInvalidBearerJwtAttemptsWithoutWeakeningSecurity() {
+        var batch = post("/api/eval/actors", """
+                {"riders":1,"customers":0,"restaurants":0,"near":{"lat":23.3441,"lng":85.3096},"rider_capacity":1}
+                """, 200);
+        String validToken = batch.at("/riders/0/token").asText();
+
+        var badHeaders = new HttpHeaders();
+        badHeaders.setBearerAuth("invalid.forged.token");
+        for (int i = 0; i < 2; i++) {
+            var res = http.exchange("/api/auth/me", HttpMethod.GET, new HttpEntity<>(badHeaders), JsonNode.class);
+            check(res, 401);
+            assertThat(res.getHeaders().getFirst("WWW-Authenticate")).isEqualTo("Bearer");
+            assertThat(res.getHeaders().getFirst("X-RateLimit-Limit")).isEqualTo("2");
+        }
+        var blocked = http.exchange("/api/auth/me", HttpMethod.GET, new HttpEntity<>(badHeaders), JsonNode.class);
+        check(blocked, 429);
+        assertThat(blocked.getHeaders().getFirst("Retry-After")).isNotBlank();
+
+        // A valid bearer token on its own user quota still authenticates and succeeds.
+        var goodHeaders = new HttpHeaders();
+        goodHeaders.setBearerAuth(validToken);
+        var ok = http.exchange("/api/auth/me", HttpMethod.GET, new HttpEntity<>(goodHeaders), JsonNode.class);
+        check(ok, 200);
+    }
+
     private HttpHeaders jsonHeaders() {
         var h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);

@@ -21,11 +21,12 @@ public final class SurgePolicy {
     public static List<RiderCandidate> rank(List<RiderCandidate> candidates, Map<UUID, Integer> pendingByRider,
                                             Decision decision, double capacityWeightKm) {
         if (!decision.active() || candidates.size() < 2 || capacityWeightKm <= 0) return candidates;
+        double effectiveWeight = capacityWeightKm * decision.multiplier();
         return candidates.stream()
                 .sorted(Comparator.comparingDouble((RiderCandidate c) -> {
                     int freeSlots = Math.max(1, c.capacity() - c.activeAssignments()
                             - pendingByRider.getOrDefault(c.riderId(), 0));
-                    return c.distanceKm() - (freeSlots - 1) * capacityWeightKm;
+                    return c.distanceKm() - (freeSlots - 1) * effectiveWeight;
                 }).thenComparingDouble(RiderCandidate::distanceKm)
                   .thenComparing(c -> c.riderId().toString()))
                 .toList();

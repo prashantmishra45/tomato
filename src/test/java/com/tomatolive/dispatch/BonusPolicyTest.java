@@ -45,8 +45,21 @@ class BonusPolicyTest {
         var surging = SurgePolicy.evaluate(8, 2, 1.5, 2.0);
         assertThat(surging.active()).isTrue();
         assertThat(surging.multiplier()).isEqualTo(2.0);
-        // multiSlotFar effective score = 1.0 - (3 - 1) * 0.75 = -0.5 < 0.5
+        // multiSlotFar effective score = 1.0 - (3 - 1) * 0.75 * 2.0 = -2.0 < 0.5
         assertThat(SurgePolicy.rank(candidates, Map.of(), surging, 0.75))
+                .extracting(RiderCandidate::riderId)
+                .containsExactly(multiSlotFar.riderId(), singleSlotNear.riderId());
+
+        // Multiplier scaling changes ranking: with smaller weight, mild surge keeps near single-slot rider first
+        // while peak surge flips to the farther multi-slot rider.
+        var mildSurge = SurgePolicy.evaluate(3, 2, 1.5, 2.0); // ratio=1.5 -> multiplier=1.0
+        var peakSurge = SurgePolicy.evaluate(7, 2, 1.5, 2.0); // ratio=3.5 -> multiplier=2.0
+        assertThat(mildSurge.active()).isTrue();
+        assertThat(mildSurge.multiplier()).isEqualTo(1.0);
+        assertThat(SurgePolicy.rank(candidates, Map.of(), mildSurge, 0.2))
+                .extracting(RiderCandidate::riderId)
+                .containsExactly(singleSlotNear.riderId(), multiSlotFar.riderId());
+        assertThat(SurgePolicy.rank(candidates, Map.of(), peakSurge, 0.2))
                 .extracting(RiderCandidate::riderId)
                 .containsExactly(multiSlotFar.riderId(), singleSlotNear.riderId());
     }

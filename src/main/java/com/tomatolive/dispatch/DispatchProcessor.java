@@ -62,6 +62,7 @@ class DispatchProcessor {
                     bonus.surgeRatioThreshold(), bonus.surgeMaxMultiplier());
             if (surge.active()) {
                 metrics.counter("tomato.dispatch.surge.active").increment();
+                metrics.summary("tomato.dispatch.surge.multiplier").record(surge.multiplier());
                 candidates = SurgePolicy.rank(candidates, pendingByRider, surge, bonus.surgeCapacityWeightKm());
             }
         }
@@ -106,9 +107,10 @@ class DispatchProcessor {
             return Issue.TRY_NEXT;
         }
         if (bonus.batchingEnabled()) {
-            var activeRoutes = store.activeRoutes(rider);
+            // Check both active assignments and unexpired pending reservations under the rider row lock.
+            var reservedRoutes = store.reservedRoutes(rider, job.order(), now);
             var candidateRoute = store.orderRoute(job.order()).orElseThrow();
-            if (!RouteBatchPolicy.compatible(activeRoutes, candidateRoute, bonus)) {
+            if (!RouteBatchPolicy.compatible(reservedRoutes, candidateRoute, bonus)) {
                 metrics.counter("tomato.dispatch.batch.rejected").increment();
                 return Issue.TRY_NEXT;
             }

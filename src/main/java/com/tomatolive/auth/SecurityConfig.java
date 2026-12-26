@@ -77,6 +77,7 @@ public class SecurityConfig {
         converter.setJwtGrantedAuthoritiesConverter(roles);
         var rateLimitFilter = new RateLimitFilter(rateLimits, redis, mapper, metrics);
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
+            if (rateLimitFilter.rejectAuthFailureIfLimited(req, res)) return;
             res.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
             writeError(mapper, res, HttpStatus.UNAUTHORIZED);
         };

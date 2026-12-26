@@ -52,17 +52,30 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        String path = request.getRequestURI();
-        String scope = resolveScope(path);
+        String scope = resolveScope(request.getRequestURI());
+        if (!checkAndWrite(request, response, scope, resolvePrincipal(request))) return;
+        chain.doFilter(request, response);
+    }
+
+    /**
+     * Enforces the auth IP limit when JWT authentication fails before the filter runs.
+     * Returns true if the request was already rejected with HTTP 429.
+     */
+    public boolean rejectAuthFailureIfLimited(HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        if (!settings.enabled()) return false;
+        String ip = request.getRemoteAddr();
+        String principal = "ip:" + (ip == null ? "unknown" : ip);
+        return !checkAndWrite(request, response, "auth", principal);
+    }
+
+    private boolean checkAndWrite(HttpServletRequest request, HttpServletResponse response,
+                                  String scope, String principal) throws IOException {
         int limit = limitFor(scope);
-        String principal = resolvePrincipal(request);
         String key = "tomato:ratelimit:" + scope + ":" + principal;
         try {
             List<?> res = redis.execute(SCRIPT, List.of(key), Integer.toString(settings.windowSeconds()));
-            if (res == null || res.size() < 2) {
-                chain.doFilter(request, response);
-                return;
-            }
+            if (res == null || res.size() < 2) return true;
             long count = Long.parseLong(res.get(0).toString());
             long ttl = Math.max(1L, Long.parseLong(res.get(1).toString()));
             response.setHeader("X-RateLimit-Limit", Integer.toString(limit));
@@ -74,14 +87,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                 mapper.writeValue(response.getOutputStream(),
                         ApiError.of(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded"));
-                return;
+                return false;
             }
         } catch (DataAccessException ex) {
             // Fail open on transient Redis issues so unrelated endpoints remain available.
             metrics.counter("tomato.ratelimit.error", "scope", scope).increment();
             LOG.warn("Rate limiter unavailable scope={} exception={}", scope, ex.getClass().getSimpleName());
         }
-        chain.doFilter(request, response);
+        return true;
     }
 
     private String resolveScope(String path) {

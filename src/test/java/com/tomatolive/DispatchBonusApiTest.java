@@ -172,6 +172,39 @@ class DispatchBonusApiTest extends ApiTestBase {
     }
 
     @Test
+    void enforcesBatchCompatibilityAndTwoOrderCeilingAcrossPendingReservations() throws Exception {
+        var rider = createRider(3);
+        ping(rider, 23.3441, 85.3096);
+        background.start();
+
+        // First offer stays PENDING (0 active assignments, 1 pending reservation).
+        var first = ready(23.3500, 85.3150);
+        waitForOffer(first, rider);
+
+        // Incompatible pending order must NOT be offered against the pending reservation.
+        var incompatible = ready(23.4000, 85.3600);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(sql.queryForObject("select last_failure from dispatch_jobs where order_id=?",
+                        String.class, incompatible)).isEqualTo("AWAITING_RIDER"));
+        assertThat(sql.queryForObject(
+                "select count(*) from dispatch_offers where order_id=? and rider_id=?",
+                Integer.class, incompatible, rider.id())).isZero();
+
+        // Compatible second order IS offered (0 active, 2 pending reservations).
+        var compatible = ready(23.3520, 85.3170);
+        waitForOffer(compatible, rider);
+
+        // Third compatible order must be blocked by the strict two-order ceiling across active + pending.
+        var third = ready(23.3510, 85.3160);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(sql.queryForObject("select last_failure from dispatch_jobs where order_id=?",
+                        String.class, third)).isEqualTo("AWAITING_RIDER"));
+        assertThat(sql.queryForObject(
+                "select count(*) from dispatch_offers where order_id=? and rider_id=?",
+                Integer.class, third, rider.id())).isZero();
+    }
+
+    @Test
     void surgePrefersFartherMultiSlotRiderWhenDemandExceedsSupply() throws Exception {
         var nearSingle = createRider(1);
         var farMulti = createRider(3);
