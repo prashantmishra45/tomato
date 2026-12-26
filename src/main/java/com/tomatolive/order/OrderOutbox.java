@@ -12,6 +12,7 @@ class OrderOutbox {
     OrderOutbox(JdbcTemplate db) { this.db = db; }
 
     void ready(Order order) {
+        db.update("INSERT INTO dispatch_jobs(order_id) VALUES (?)", order.id());
         UUID eventId = UUID.randomUUID();
         db.update("""
                 INSERT INTO outbox_events(id, aggregate_type, aggregate_id, event_type, payload, created_at)
