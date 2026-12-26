@@ -62,6 +62,26 @@ class DispatchStore {
                 """, Integer.class, rider, Timestamp.from(at));
     }
 
+    Map<UUID, Integer> pendingCounts(List<UUID> riders) {
+        if (riders.isEmpty()) return Map.of();
+        var counts = new HashMap<UUID, Integer>();
+        for (int start = 0; start < riders.size(); start += 256) {
+            UUID[] batch = riders.subList(start, Math.min(riders.size(), start + 256)).toArray(UUID[]::new);
+            db.query(con -> {
+                var ps = con.prepareStatement("""
+                        select rider_id, count(*)::int from dispatch_offers
+                        where rider_id = any(?) and status='PENDING' and expires_at > clock_timestamp()
+                        group by rider_id
+                        """);
+                ps.setArray(1, con.createArrayOf("uuid", batch));
+                return ps;
+            }, rs -> {
+                counts.put(rs.getObject(1, UUID.class), rs.getInt(2));
+            });
+        }
+        return counts;
+    }
+
     void issue(Job job, UUID rider, Instant at, int seconds) {
         db.update("""
                 insert into dispatch_offers(id,order_id,rider_id,status,round,created_at,expires_at)

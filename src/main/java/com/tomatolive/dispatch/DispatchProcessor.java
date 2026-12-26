@@ -46,17 +46,27 @@ class DispatchProcessor {
             return;
         }
         var attempted = new HashSet<>(store.attempted(job));
+        var pendingByRider = store.pendingCounts(candidates.stream().map(RiderCandidate::riderId).toList());
+        int filtered = 0;
         for (RiderCandidate candidate : candidates) {
             if (attempted.contains(candidate.riderId())) continue;
+            if (candidate.activeAssignments() + pendingByRider.getOrDefault(candidate.riderId(), 0) >= candidate.capacity()) {
+                filtered++;
+                continue;
+            }
             try {
                 var result = tx.execute(status -> issue(job, candidate.riderId()));
-                if (result == Issue.CREATED) metrics.counter("tomato.dispatch.offer.created").increment();
+                if (result == Issue.CREATED) {
+                    if (filtered > 0) metrics.counter("tomato.dispatch.pending.filtered").increment(filtered);
+                    metrics.counter("tomato.dispatch.offer.created").increment();
+                }
                 if (result != Issue.TRY_NEXT) return;
             } catch (ResponseStatusException ex) {
                 finish(job, "LOCATION_UNAVAILABLE", false);
                 return;
             }
         }
+        if (filtered > 0) metrics.counter("tomato.dispatch.pending.filtered").increment(filtered);
         finish(job, "AWAITING_RIDER", false);
     }
 
