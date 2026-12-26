@@ -23,8 +23,9 @@ class TrackingStreams {
     private final Map<UUID, Integer> customers = new HashMap<>();
     private final Map<UUID, Set<Subscription>> orders = new HashMap<>();
     private final Map<UUID, Set<Subscription>> riders = new HashMap<>();
-    private final ThreadPoolExecutor delivery = new ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(256), Thread.ofPlatform().name("tracking-delivery-", 0).factory());
+    private final ThreadPoolExecutor delivery;
+    private final Semaphore refreshSlots = new Semaphore(8);
+    private final Semaphore deliverySlots;
     private boolean stopped;
 
     TrackingStreams(TrackingService tracking, TrackingSettings settings, Clock clock, MeterRegistry metrics) {
@@ -32,6 +33,14 @@ class TrackingStreams {
         this.settings = settings;
         this.clock = clock;
         this.metrics = metrics;
+        this.deliverySlots = new Semaphore(settings.maxConnections());
+        this.delivery = new ThreadPoolExecutor(0, settings.maxConnections(), 15, TimeUnit.SECONDS,
+                new SynchronousQueue<>(), Thread.ofPlatform().name("tracking-delivery-", 0).factory());
+        metrics.gauge("tomato.tracking.delivery.inflight", deliverySlots,
+                slots -> settings.maxConnections() - slots.availablePermits());
+        metrics.gauge("tomato.tracking.delivery.queue", delivery, executor -> executor.getQueue().size());
+        metrics.gauge("tomato.tracking.delivery.threads", delivery, ThreadPoolExecutor::getPoolSize);
+        metrics.gauge("tomato.tracking.refresh.inflight", refreshSlots, slots -> 8 - slots.availablePermits());
         metrics.gauge("tomato.tracking.connections", this, TrackingStreams::size);
     }
 
@@ -41,7 +50,7 @@ class TrackingStreams {
         var now = clock.instant();
         long millis = Math.min(settings.timeoutSeconds() * 1000L, Duration.between(now, expires).toMillis());
         if (millis <= 0) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        var emitter = new SseEmitter(millis);
+        var emitter = newEmitter(millis);
         var sub = new Subscription(emitter, customer, initial, now.plusMillis(millis));
         emitter.onCompletion(() -> remove(sub));
         emitter.onError(ex -> remove(sub));
@@ -59,6 +68,8 @@ class TrackingStreams {
         register(sub);
         return emitter;
     }
+
+    SseEmitter newEmitter(long millis) { return new SseEmitter(millis); }
 
     private synchronized int size() { return active.size(); }
 
@@ -97,7 +108,11 @@ class TrackingStreams {
             var index = change.rider() ? riders : orders;
             targets = List.copyOf(index.getOrDefault(change.id(), Set.of()));
         }
-        for (var sub : targets) submit(sub, true);
+        Instant received = clock.instant();
+        for (var sub : targets) {
+            sub.invalidated.compareAndSet(null, received);
+            submit(sub, true);
+        }
     }
 
     @Scheduled(fixedDelay = 1000)
@@ -107,25 +122,29 @@ class TrackingStreams {
         Instant now = clock.instant();
         for (var sub : targets) {
             if (!now.isBefore(sub.deadline)) {
-                remove(sub);
-                // MVC enforces the same deadline independently, even if a send is blocked.
+                // Keep the slot until the servlet completes or times out.
                 continue;
             }
             boolean refresh = !now.isBefore(sub.reconciled.plusSeconds(settings.reconcileSeconds()));
-            if (refresh || !now.isBefore(sub.sent.plusSeconds(settings.heartbeatSeconds()))) submit(sub, refresh);
+            if (refresh || sub.refresh.get() || !now.isBefore(sub.sent.plusSeconds(settings.heartbeatSeconds()))) submit(sub, refresh);
         }
     }
 
     private void submit(Subscription sub, boolean refresh) {
         if (refresh) sub.refresh.set(true);
         if (!sub.busy.compareAndSet(false, true)) return;
+        if (!deliverySlots.tryAcquire()) {
+            sub.busy.set(false);
+            return;
+        }
         try {
             delivery.execute(() -> {
                 try { update(sub); }
                 catch (IOException | RuntimeException ex) { remove(sub); sub.emitter.complete(); }
-                finally { sub.busy.set(false); }
+                finally { deliverySlots.release(); sub.busy.set(false); }
             });
         } catch (RejectedExecutionException ex) {
+            deliverySlots.release();
             sub.busy.set(false);
             metrics.counter("tomato.tracking.delivery.rejected").increment();
         }
@@ -133,10 +152,17 @@ class TrackingStreams {
 
     private void update(Subscription sub) throws IOException {
         if (!clock.instant().isBefore(sub.deadline)) return;
-        if (sub.refresh.getAndSet(false)) {
+        if (sub.refresh.get() && refreshSlots.tryAcquire()) {
+            sub.refresh.set(false);
+            var invalidated = sub.invalidated.getAndSet(null);
             var old = sub.snapshot;
-            var current = metrics.timer("tomato.tracking.refresh").record(
-                    () -> tracking.current(sub.customer, old.orderId()));
+            TrackingSnapshot current;
+            try {
+                current = metrics.timer("tomato.tracking.refresh").record(
+                        () -> tracking.current(sub.customer, old.orderId()));
+            } finally {
+                refreshSlots.release();
+            }
             sub.reconciled = clock.instant();
             if (!sub.reconciled.isBefore(sub.deadline)) return;
             synchronized (this) {
@@ -150,10 +176,12 @@ class TrackingStreams {
             var compared = new TrackingSnapshot(current.orderId(), current.status(), current.paymentStatus(),
                     current.riderId(), current.riderLocation(), current.riderOnline(), current.riderLastSeen(),
                     current.etaSeconds(), current.etaMinutes(), current.etaUpdatedAt(), old.trackingUpdatedAt(),
-                    current.dispatchState(), current.statusSince());
+                    current.dispatchState(), current.statusSince(), current.remainingDistanceKm());
             if (!compared.equals(old)) {
                 sub.emitter.send(SseEmitter.event().name(current.terminal() ? "terminal" : "update").data(current));
                 sub.sent = clock.instant();
+                if (invalidated != null) metrics.timer("tomato.tracking.notification.delivery")
+                        .record(Duration.between(invalidated, sub.sent));
                 if (current.terminal()) { remove(sub); sub.emitter.complete(); }
                 return;
             }
@@ -181,6 +209,7 @@ class TrackingStreams {
         final Instant deadline;
         final AtomicBoolean busy = new AtomicBoolean();
         final AtomicBoolean refresh = new AtomicBoolean();
+        final java.util.concurrent.atomic.AtomicReference<Instant> invalidated = new java.util.concurrent.atomic.AtomicReference<>();
         volatile TrackingSnapshot snapshot;
         volatile Instant sent;
         volatile Instant reconciled;

@@ -24,6 +24,8 @@ spring:
       accept-float-as-int: false
       fail-on-numbers-for-enums: true
 server:
+  tomcat:
+    connection-timeout: 10s
   port: ${PORT:8080}
   error:
     include-stacktrace: never

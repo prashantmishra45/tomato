@@ -28,6 +28,8 @@ class TrackingNotifications {
     TrackingNotifications(StringRedisTemplate redis, MeterRegistry metrics) {
         this.redis = redis;
         this.metrics = metrics;
+        metrics.gauge("tomato.tracking.publisher.queue", io, executor -> executor.getQueue().size());
+        metrics.gauge("tomato.tracking.signals.queue", signals, executor -> executor.getQueue().size());
     }
 
     @TransactionalEventListener(fallbackExecution = true)
