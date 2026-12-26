@@ -33,6 +33,17 @@ management:
   endpoint.health.show-details: never
 springdoc.swagger-ui.path: /docs
 tomato:
+  support:
+    preparation-minutes: ${SUPPORT_PREPARATION_MINUTES:30}
+    dispatch-minutes: ${SUPPORT_DISPATCH_MINUTES:15}
+    delivery-minutes: ${SUPPORT_DELIVERY_MINUTES:45}
+  ai:
+    provider: ${AI_PROVIDER:FALLBACK}
+    api-key: ${GROQ_API_KEY:}
+    model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:6}
+    max-tool-calls: ${AI_MAX_TOOL_CALLS:4}
+    max-response-tokens: ${AI_MAX_RESPONSE_TOKENS:128}
   tracking:
     enabled: ${TRACKING_ENABLED:true}
     timeout-seconds: ${SSE_TIMEOUT_SECONDS:900}
