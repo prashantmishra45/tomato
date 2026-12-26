@@ -26,7 +26,7 @@ services:
   app:
     build: .
     ports:
-      - "8080:8080"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:8080:8080"
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/tomato
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
