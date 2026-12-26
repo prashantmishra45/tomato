@@ -19,4 +19,6 @@ Preserve Phase 2 invariants. Always derive the customer from JWT. Keep idempoten
 
 Use Redis TIME for location freshness. Keep both location keys in the {riders} hash slot and update them together. Never use seed coordinates to establish presence. Apply age < timeout independently of cleanup, check live SQL capacity in batches and limit after filtering. Discovery is advisory. Revalidate on assignment. Do not expose arbitrary rider locations.
 
+Use at-least-once stream delivery and keep unfinished dispatch durable in PostgreSQL. Lock order, rider, offer and assignment in that sequence. Business job updates are serialized by the order lock. A relay holding a job lock must never acquire business locks. Pending unexpired offers and active assignments share a rider's capacity under the rider row lock. Use database time after locks for offer deadlines and preserve historical assignment ownership after delivery.
+
 Run wrapper tests including Testcontainers and add tests for failure paths and races. Inspect diffs and secrets before each focused conventional commit. Preserve history. Update progress, API assumptions and AI log with evidence. Record blocked checks honestly. Never claim human review without confirmation.

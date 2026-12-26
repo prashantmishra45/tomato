@@ -13,20 +13,24 @@ States are NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED and BLOCKED. VERIFIED
 | Public docs, health and limited management exposure | VERIFIED | FoundationTest |
 | Phase 1 context and runbook | IMPLEMENTED | README, AGENTS, architecture and docs |
 | M2 creation, idempotency, cancellation and lifecycle through READY | VERIFIED | OrderApiTest, TransitionPolicyTest and local smoke test |
-| M2 rider pickup and delivery HTTP access | BLOCKED | Policy tested. Requires Phase 4 assignment verification |
+| M2 rider pickup and delivery HTTP access | VERIFIED | Assignment-based authorization and delivery races in DispatchApiTest |
 | Phase 2 migrations and actor batch limit | VERIFIED | Flyway V1–V4 on PostgreSQL 16, aggregate limit and 125-actor batch tests |
 | M6 raw signature, freshness, deduplication and payment effects | VERIFIED | WebhookVerifierTest, OrderApiTest and signed smoke test |
-| READY transactional outbox | VERIFIED | Concurrency, forced failure rollback and direct SQL check. Relay deferred to Phase 4 |
+| READY transactional outbox | VERIFIED | Concurrency, forced failure rollback and direct SQL check. Phase 4 relays committed events |
 | M3 authorized rider pings, movement and GEO indexing | VERIFIED | LocationApiTest and Compose demonstration |
 | M3 heartbeat cutoff and atomic cleanup | VERIFIED | LocationSettingsTest, race with two cleaners, bounded batches and scheduled smoke check |
 | M3 internal snapshots and distance-ordered discovery | VERIFIED | Missing heartbeats and profiles, stale, full, tie and limit cases in LocationApiTest |
 | M3 Redis failure handling | VERIFIED | Wrong-type preflight and stopped Testcontainers Redis |
 | M3 initial workload | VERIFIED | 100 real evaluator riders, two pings each, both Redis indexes and 100 candidates checked |
 | Local deployment readiness review | IMPLEMENTED | README records external service requirements and remaining production checks |
-| M4 Streams jobs, nearest rider, expiry, retries, recovery, capacity and assignment locks | NOT STARTED | Phase 4 |
+| M4 Streams relay, retry and recovery | VERIFIED | Durable stream loss recovery, XAUTOCLAIM, malformed Redis key failure and duplicated delivery |
+| M4 nearest offers, expiry and assignment | VERIFIED | PostgreSQL and Redis integration tests and local Compose smoke |
+| M4 capacity and delivery release | VERIFIED | Parallel requests, SQL invariants and forced assignment rollback |
+| Phase 4 multi-instance and sustained load | NOT STARTED | Local races use concurrent workers on one process. Full load remains Phase 6 |
 | M5 owner SSE, live status, position and ETA | NOT STARTED | Phase 5 |
 | M7 grounded tool calling, ownership and delay classification | NOT STARTED | Phase 5 |
-| G1 race tests and G2 moving rider simulator | NOT STARTED | Phase 6 |
+| G1 dispatch race tests | VERIFIED | DispatchApiTest uses real PostgreSQL and Redis |
+| G2 moving rider simulator | NOT STARTED | Phase 6 |
 | Evaluator 300 orders in two minutes, 100 riders, zero invariant violations | NOT STARTED | Phase 6 |
 | Bonus batching, surge and rate limits | NOT STARTED | Phase 6 if feasible |
 | Production deployment, optional dashboard and final audit | NOT STARTED | Phase 7 |
