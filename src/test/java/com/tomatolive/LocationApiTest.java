@@ -90,7 +90,7 @@ class LocationApiTest extends ApiTestBase {
     @Test
     void rejectsMalformedCoordinatesAndAcceptsRedisBounds() {
         var rider = actors(1).at("/riders/0");
-        for (String bad : List.of("{", "{}", "{\"lat\":0}", "{\"lng\":1}", POINT.replace("85.3096", "181"))) {
+        for (String bad : List.of("{", "{}", POINT + "{}", "{\"lat\":0}", "{\"lng\":1}", POINT.replace("85.3096", "181"))) {
             send(id(rider), rider.get("token").asText(), bad, 400);
         }
         for (String invalid : List.of("null", "true", "\"23\"", "\"abc\"", "NaN", "Infinity", "-Infinity",
@@ -220,5 +220,35 @@ class LocationApiTest extends ApiTestBase {
         for (int limit : new int[]{0, 501}) {
             assertThatIllegalArgumentException().isThrownBy(() -> discovery.findEligibleRiders(0, 0, limit));
         }
+    }
+
+    @Test
+    void hundredEvaluatorRidersMoveAndKeepExactlyOneEntryEach() throws Exception {
+        var riders = actors(100).get("riders");
+        var pool = Executors.newFixedThreadPool(10);
+        long start = System.nanoTime();
+        try {
+            for (int round = 0; round < 2; round++) {
+                var calls = new ArrayList<Callable<JsonNode>>();
+                for (int i = 0; i < 100; i++) {
+                    var actor = riders.get(i);
+                    String point = "{\"lat\":" + (23.0 + round * 0.01 + i * 0.0001) + ",\"lng\":85}";
+                    calls.add(() -> ping(actor, point));
+                }
+                for (var future : pool.invokeAll(calls, 30, TimeUnit.SECONDS)) future.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        assertThat(store.opsForZSet().size(GEO)).isEqualTo(100);
+        assertThat(store.opsForZSet().size(BEAT)).isEqualTo(100);
+        var found = discovery.findEligibleRiders(23, 85, 100);
+        assertThat(found).hasSize(100);
+        for (int i = 0; i < 100; i++) {
+            assertThat(found.get(i).riderId()).isEqualTo(id(riders.get(i)));
+            assertThat(found.get(i).latitude()).isCloseTo(23.01 + i * 0.0001, within(0.00001));
+        }
+        System.out.printf("Location workload: 100 riders, 200 HTTP pings, 10 threads, %d ms%n", elapsed);
     }
 }
