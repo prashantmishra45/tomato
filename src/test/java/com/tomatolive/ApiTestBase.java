@@ -52,7 +52,7 @@ abstract class ApiTestBase {
         return check(http.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class), status);
     }
 
-    private JsonNode check(ResponseEntity<JsonNode> response, int status) {
+    JsonNode check(ResponseEntity<JsonNode> response, int status) {
         assertThat(response.getStatusCode().value()).isEqualTo(status);
         var body = response.getBody();
         assertThat(body).isNotNull();
