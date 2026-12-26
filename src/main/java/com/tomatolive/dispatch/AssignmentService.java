@@ -26,15 +26,18 @@ public class AssignmentService {
     private final DispatchStore store;
     private final OrderRepository orders;
     private final LocationService locations;
+    private final DispatchBonusSettings bonus;
     private final MeterRegistry metrics;
 
     private final ApplicationEventPublisher events;
 
-    AssignmentService(DispatchStore store, OrderRepository orders, LocationService locations, MeterRegistry metrics, ApplicationEventPublisher events) {
+    AssignmentService(DispatchStore store, OrderRepository orders, LocationService locations,
+                      DispatchBonusSettings bonus, MeterRegistry metrics, ApplicationEventPublisher events) {
         this.events = events;
         this.store = store;
         this.orders = orders;
         this.locations = locations;
+        this.bonus = bonus;
         this.metrics = metrics;
     }
 
@@ -72,6 +75,14 @@ public class AssignmentService {
         if (slots.active() >= slots.capacity()) {
             metrics.counter("tomato.dispatch.capacity.rejected").increment();
             throw conflict("Rider at capacity");
+        }
+        if (bonus.batchingEnabled()) {
+            var activeRoutes = store.activeRoutes(rider);
+            var candidateRoute = store.orderRoute(order.id()).orElseThrow();
+            if (!RouteBatchPolicy.compatible(activeRoutes, candidateRoute, bonus)) {
+                metrics.counter("tomato.dispatch.batch.rejected").increment();
+                throw conflict("Order is not route-compatible with active batch");
+            }
         }
         if (locations.getCurrentLocation(rider).filter(LocationSnapshot::online).isEmpty()) throw conflict("Rider offline");
         var acceptance = store.db.query("""

@@ -104,4 +104,37 @@ class DispatchStore {
                 order by expires_at,id limit ?
                 """, UUID.class, limit);
     }
+
+    Optional<RouteBatchPolicy.Route> orderRoute(UUID orderId) {
+        return db.query("""
+                select pickup_lat, pickup_lng, delivery_lat, delivery_lng from orders where id=?
+                """, (rs, n) -> new RouteBatchPolicy.Route(
+                rs.getDouble(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4)), orderId)
+                .stream().findFirst();
+    }
+
+    List<RouteBatchPolicy.Route> activeRoutes(UUID riderId) {
+        return db.query("""
+                select o.pickup_lat, o.pickup_lng, o.delivery_lat, o.delivery_lng
+                from assignments a join orders o on o.id=a.order_id
+                where a.rider_id=? and a.released_at is null
+                """, (rs, n) -> new RouteBatchPolicy.Route(
+                rs.getDouble(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4)), riderId);
+    }
+
+    int waitingDemandNear(double lat, double lng, double radiusKm) {
+        double latDelta = radiusKm / 111.0;
+        double lngDelta = radiusKm / Math.max(0.01, 111.0 * Math.cos(Math.toRadians(lat)));
+        var points = db.query("""
+                select o.pickup_lat, o.pickup_lng from dispatch_jobs j join orders o on o.id=j.order_id
+                where j.state='WAITING' and o.status='READY'
+                and o.pickup_lat between ? and ? and o.pickup_lng between ? and ?
+                """, (rs, n) -> new double[]{rs.getDouble(1), rs.getDouble(2)},
+                lat - latDelta, lat + latDelta, lng - lngDelta, lng + lngDelta);
+        int count = 0;
+        for (double[] p : points) {
+            if (RouteBatchPolicy.distanceKm(lat, lng, p[0], p[1]) <= radiusKm) count++;
+        }
+        return count;
+    }
 }

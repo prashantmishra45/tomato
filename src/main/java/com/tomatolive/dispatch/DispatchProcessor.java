@@ -15,16 +15,21 @@ class DispatchProcessor {
     private final RiderDiscovery discovery;
     private final LocationService locations;
     private final DispatchSettings settings;
+    private final DispatchBonusSettings bonus;
+    private final LocationSettings locationSettings;
     private final TransactionTemplate tx;
     private final MeterRegistry metrics;
 
     DispatchProcessor(DispatchStore store, OrderRepository orders, RiderDiscovery discovery, LocationService locations,
-                      DispatchSettings settings, TransactionTemplate tx, MeterRegistry metrics) {
+                      DispatchSettings settings, DispatchBonusSettings bonus, LocationSettings locationSettings,
+                      TransactionTemplate tx, MeterRegistry metrics) {
         this.store = store;
         this.orders = orders;
         this.discovery = discovery;
         this.locations = locations;
         this.settings = settings;
+        this.bonus = bonus;
+        this.locationSettings = locationSettings;
         this.tx = tx;
         this.metrics = metrics;
     }
@@ -47,6 +52,19 @@ class DispatchProcessor {
         }
         var attempted = new HashSet<>(store.attempted(job));
         var pendingByRider = store.pendingCounts(candidates.stream().map(RiderCandidate::riderId).toList());
+        if (bonus.surgeEnabled() && !candidates.isEmpty()) {
+            int demand = store.waitingDemandNear(order.pickupLat(), order.pickupLng(), locationSettings.searchRadiusKm());
+            int availableSupply = (int) candidates.stream()
+                    .filter(c -> !attempted.contains(c.riderId()))
+                    .filter(c -> c.activeAssignments() + pendingByRider.getOrDefault(c.riderId(), 0) < c.capacity())
+                    .count();
+            var surge = SurgePolicy.evaluate(demand, availableSupply,
+                    bonus.surgeRatioThreshold(), bonus.surgeMaxMultiplier());
+            if (surge.active()) {
+                metrics.counter("tomato.dispatch.surge.active").increment();
+                candidates = SurgePolicy.rank(candidates, pendingByRider, surge, bonus.surgeCapacityWeightKm());
+            }
+        }
         int filtered = 0;
         for (RiderCandidate candidate : candidates) {
             if (attempted.contains(candidate.riderId())) continue;
@@ -86,6 +104,14 @@ class DispatchProcessor {
         if (slots.get().active() + store.pending(rider, now) >= slots.get().capacity()) {
             metrics.counter("tomato.dispatch.capacity.rejected").increment();
             return Issue.TRY_NEXT;
+        }
+        if (bonus.batchingEnabled()) {
+            var activeRoutes = store.activeRoutes(rider);
+            var candidateRoute = store.orderRoute(job.order()).orElseThrow();
+            if (!RouteBatchPolicy.compatible(activeRoutes, candidateRoute, bonus)) {
+                metrics.counter("tomato.dispatch.batch.rejected").increment();
+                return Issue.TRY_NEXT;
+            }
         }
         store.issue(job, rider, now, settings.offerSeconds());
         return Issue.CREATED;
