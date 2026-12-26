@@ -13,6 +13,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class ApiErrors {
     private static final Logger LOG = LoggerFactory.getLogger(ApiErrors.class);
 
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    void disconnectedClient() {
+        // The async response is already closed, so there is nothing left to write.
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> handle(Exception exception) {
         HttpStatus status = switch (exception) {
