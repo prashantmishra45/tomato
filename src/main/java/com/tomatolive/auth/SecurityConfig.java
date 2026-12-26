@@ -85,6 +85,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/riders/{id}/offers").hasRole("RIDER")
                         .requestMatchers(HttpMethod.POST, "/api/riders/{id}/offers/{offerId}/accept").hasRole("RIDER")
                         .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/orders/{id}/track").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/orders/{id}")
                             .hasAnyRole("CUSTOMER", "RESTAURANT", "ADMIN", "RIDER")
                         .requestMatchers(HttpMethod.POST, "/api/orders/{id}/status")

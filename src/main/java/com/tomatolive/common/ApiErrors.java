@@ -31,10 +31,10 @@ public class ApiErrors {
                 root = root.getCause();
             }
             LOG.error("Request failed with {} caused by {}", exception.getClass().getName(), root.getClass().getName());
-            return ResponseEntity.status(status).body(ApiError.of(status, status.getReasonPhrase()));
+            return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(ApiError.of(status, status.getReasonPhrase()));
         }
         String message = exception instanceof ResponseStatusException reason && reason.getReason() != null
                 ? reason.getReason() : status.getReasonPhrase();
-        return ResponseEntity.status(status).body(ApiError.of(status, message));
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(ApiError.of(status, message));
     }
 }

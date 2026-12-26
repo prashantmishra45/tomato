@@ -1,5 +1,8 @@
 package com.tomatolive.payment;
 
+import com.tomatolive.tracking.TrackingChange;
+import org.springframework.context.ApplicationEventPublisher;
+
 import com.tomatolive.order.OrderRepository;
 import com.tomatolive.order.PaymentStatus;
 import org.springframework.http.HttpStatus;
@@ -14,7 +17,10 @@ public class PaymentService {
     private final PaymentRepository payments;
     private final Clock clock;
 
-    public PaymentService(OrderRepository orders, PaymentRepository payments, Clock clock) {
+    private final ApplicationEventPublisher events;
+
+    public PaymentService(OrderRepository orders, PaymentRepository payments, Clock clock, ApplicationEventPublisher events) {
+        this.events = events;
         this.orders = orders;
         this.payments = payments;
         this.clock = clock;
@@ -37,5 +43,6 @@ public class PaymentService {
         payments.insert(order.id(), event.id(), amount);
         // A late verified success is financial evidence even for a cancelled order.
         order.recordPayment(clock.instant());
+        events.publishEvent(TrackingChange.order(order.id()));
     }
 }
