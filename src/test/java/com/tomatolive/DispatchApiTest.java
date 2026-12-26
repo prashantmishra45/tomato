@@ -1,6 +1,11 @@
 package com.tomatolive;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.tomatolive.dispatch.AssignmentService;
+import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.time.Duration;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.SmartLifecycle;
@@ -24,6 +29,9 @@ class DispatchApiTest extends ApiTestBase {
     private static final String BEAT = "tomato:location:{riders}:heartbeat";
     @Autowired StringRedisTemplate cache;
     @Autowired @org.springframework.beans.factory.annotation.Qualifier("dispatchBackground") SmartLifecycle background;
+    @Autowired AssignmentService assignments;
+    @Autowired ApplicationContext context;
+    @Autowired TransactionTemplate transaction;
     private Actor customer, kitchen, near, far;
     private record Actor(UUID id, String token) {}
 
@@ -204,6 +212,119 @@ class DispatchApiTest extends ApiTestBase {
         check(accept(near, offer(waiting, near)), 200);
         assertThat(count("riders where id=? and active_assignments=1", near.id())).isOne();
         assertThat(count("assignments where rider_id=? and released_at is null", near.id())).isOne();
+    }
+
+    @Test
+    void acceptanceCommitsBeforeWaitingExpiryCanChangeOffer() throws Exception {
+        UUID order = readyWithPausedDispatch();
+        UUID offerId = offer(order, near);
+        setDeadline(offerId, 5);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> expiry = transaction.execute(status -> {
+                int owner = backendPid();
+                assignments.accept(near.id(), offerId);
+                var waiting = executor.submit(() -> expire(offerId));
+                awaitBlockedBy(owner);
+                awaitDeadline(offerId);
+                return waiting;
+            });
+            expiry.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(count("assignments where order_id=?", order)).isOne();
+        assertThat(count("""
+                assignments a join dispatch_offers o on o.id=a.offer_id
+                where a.order_id=? and o.id=? and o.status='ACCEPTED'
+                and o.accepted_at<o.expires_at and a.assigned_at=o.accepted_at
+                """, order, offerId)).isOne();
+        assertThat(count("riders where id=? and active_assignments=1", near.id())).isOne();
+        check(accept(near, offerId), 200);
+        assertThat(count("riders where id=? and active_assignments=1", near.id())).isOne();
+    }
+
+    @Test
+    void expiryCommitsBeforeWaitingAcceptanceCanAssign() throws Exception {
+        UUID order = readyWithPausedDispatch();
+        UUID offerId = offer(order, near);
+        sql.update("""
+                update dispatch_offers set created_at=clock_timestamp()-interval '30 seconds',
+                expires_at=clock_timestamp() where id=?
+                """, offerId);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var acceptance = transaction.execute(status -> {
+                int owner = backendPid();
+                expire(offerId);
+                var waiting = executor.submit(() -> accept(near, offerId));
+                awaitBlockedBy(owner);
+                return waiting;
+            });
+            check(acceptance.get(10, TimeUnit.SECONDS), 409);
+        }
+        assertUnassigned(order, offerId, "EXPIRED");
+    }
+
+    @Test
+    void acceptanceBlockedOnOrderRowCannotCrossDeadline() throws Exception {
+        UUID order = readyWithPausedDispatch();
+        UUID offerId = offer(order, near);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var acceptance = transaction.execute(status -> {
+                sql.queryForObject("select id from orders where id=? for update", UUID.class, order);
+                int owner = backendPid();
+                var waiting = executor.submit(() -> accept(near, offerId));
+                awaitBlockedBy(owner);
+                assertThat(count("dispatch_offers where id=? and expires_at>clock_timestamp()", offerId)).isOne();
+                setDeadline(offerId, 1);
+                // Read the new deadline through the transaction that holds the order lock.
+                awaitDeadlineOnOwnerThread(offerId);
+                return waiting;
+            });
+            check(acceptance.get(10, TimeUnit.SECONDS), 409);
+        }
+        assertUnassigned(order, offerId, "PENDING");
+    }
+
+    private UUID readyWithPausedDispatch() throws Exception {
+        ping(near, 23.001);
+        UUID order = ready();
+        background.start();
+        offer(order, near);
+        background.stop();
+        return order;
+    }
+
+    private void expire(UUID offerId) {
+        ReflectionTestUtils.invokeMethod(context.getBean("dispatchProcessor"), "expire", offerId);
+    }
+
+    private void setDeadline(UUID offerId, int seconds) {
+        sql.update("""
+                update dispatch_offers set expires_at=clock_timestamp()+?*interval '1 second' where id=?
+                """, seconds, offerId);
+    }
+
+    private int backendPid() {
+        return sql.queryForObject("select pg_backend_pid()", Integer.class);
+    }
+
+    private void awaitBlockedBy(int owner) {
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(
+                count("pg_stat_activity where ?=any(pg_blocking_pids(pid))", owner)).isOne());
+    }
+
+    private void awaitDeadline(UUID offerId) {
+        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(
+                count("dispatch_offers where id=? and expires_at<=clock_timestamp()", offerId)).isOne());
+    }
+
+    private void awaitDeadlineOnOwnerThread(UUID offerId) {
+        await().pollInSameThread().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(
+                count("dispatch_offers where id=? and expires_at<=clock_timestamp()", offerId)).isOne());
+    }
+
+    private void assertUnassigned(UUID order, UUID offerId, String state) {
+        assertThat(count("assignments where order_id=?", order)).isZero();
+        assertThat(count("dispatch_offers where id=? and status=? and accepted_at is null", offerId, state)).isOne();
+        assertThat(count("riders where id=? and active_assignments=0", near.id())).isOne();
     }
 
     @Test

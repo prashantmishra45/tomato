@@ -68,13 +68,16 @@ public class AssignmentService {
             throw conflict("Rider at capacity");
         }
         if (locations.getCurrentLocation(rider).filter(LocationSnapshot::online).isEmpty()) throw conflict("Rider offline");
-        var accepted = store.now();
-        var at = Timestamp.from(accepted);
-        var age = store.db.query("""
-                update dispatch_offers set status='ACCEPTED',accepted_at=? where id=? and expires_at>?
-                returning created_at
-                """, (rs, n) -> rs.getTimestamp(1).toInstant(), at, offerId, at);
-        if (age.isEmpty()) throw conflict("Offer expired");
+        var acceptance = store.db.query("""
+                with decision as materialized (select clock_timestamp() as accepted_at)
+                update dispatch_offers as offer
+                set status='ACCEPTED', accepted_at=decision.accepted_at
+                from decision
+                where offer.id=? and offer.status='PENDING' and decision.accepted_at < offer.expires_at
+                returning offer.created_at, offer.accepted_at
+                """, (rs, n) -> new AcceptedTimes(rs.getTimestamp(1), rs.getTimestamp(2)), offerId)
+                .stream().findFirst().orElseThrow(() -> conflict("Offer expired"));
+        var at = acceptance.acceptedAt();
         var assignment = new Assignment(UUID.randomUUID(), order.id(), rider, offerId);
         store.db.update("""
                 insert into assignments(id,order_id,rider_id,offer_id,assigned_at) values (?,?,?,?,?)
@@ -84,9 +87,11 @@ public class AssignmentService {
                 """, rider) != 1) throw conflict("Rider at capacity");
         store.state(order.id(), "ASSIGNED", null);
         metrics.counter("tomato.dispatch.assignment.accepted").increment();
-        metrics.timer("tomato.dispatch.acceptance.latency").record(Duration.between(age.getFirst(), accepted));
+        metrics.timer("tomato.dispatch.acceptance.latency").record(Duration.between(acceptance.createdAt().toInstant(), at.toInstant()));
         return assignment;
     }
+
+    private record AcceptedTimes(Timestamp createdAt, Timestamp acceptedAt) {}
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void release(Assignment assignment) {
