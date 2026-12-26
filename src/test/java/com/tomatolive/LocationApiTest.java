@@ -110,4 +110,69 @@ class LocationApiTest extends ApiTestBase {
         assertThat(store.hasKey(GEO)).isFalse();
         assertThat(store.opsForValue().get(BEAT)).isEqualTo("unexpected");
     }
+
+    @Autowired LocationCleanup cleanup;
+
+    @Test
+    void staleBeforeCleanupThenReturns() {
+        var actor = actors(1).at("/riders/0");
+        var id = id(actor);
+        var seen = Instant.parse(ping(actor, POINT).get("last_seen").asText());
+        store.opsForZSet().add(BEAT, id.toString(), seen.minusSeconds(60).toEpochMilli());
+        assertThat(locations.getCurrentLocation(id).orElseThrow().online()).isFalse();
+        assertThat(cleanup.removeStale()).isOne();
+        assertThat(cleanup.removeStale()).isZero();
+        assertThat(store.opsForZSet().score(GEO, id.toString())).isNull();
+        assertThat(store.opsForZSet().score(BEAT, id.toString())).isNull();
+        ping(actor, POINT);
+        assertThat(locations.getCurrentLocation(id).orElseThrow().online()).isTrue();
+        store.opsForZSet().remove(BEAT, id.toString());
+        assertThat(locations.getCurrentLocation(id)).isEmpty();
+    }
+
+    @Test
+    void cleanupIsBounded() {
+        for (int i = 0; i < 260; i++) store.opsForZSet().add(BEAT, UUID.randomUUID().toString(), 1);
+        assertThat(cleanup.removeStale()).isEqualTo(256);
+        assertThat(cleanup.removeStale()).isEqualTo(4);
+    }
+
+    @Test
+    void concurrentRefreshAndCleanersKeepLastCompletePing() throws Exception {
+        var actor = actors(1).at("/riders/0");
+        UUID id = id(actor);
+        ping(actor, POINT);
+        store.opsForZSet().add(BEAT, id.toString(), 1);
+        var gate = new CyclicBarrier(10);
+        var pool = Executors.newFixedThreadPool(10);
+        try {
+            var writes = new ArrayList<Future<JsonNode>>();
+            for (int i = 0; i < 8; i++) {
+                String json = POINT.replace("23.3441", Integer.toString(20 + i));
+                writes.add(pool.submit(() -> {
+                    gate.await(10, TimeUnit.SECONDS);
+                    return ping(actor, json);
+                }));
+            }
+            var sweeps = new ArrayList<Future<Long>>();
+            for (int i = 0; i < 2; i++) {
+                sweeps.add(pool.submit(() -> {
+                    gate.await(10, TimeUnit.SECONDS);
+                    return cleanup.removeStale();
+                }));
+            }
+            var replies = new ArrayList<JsonNode>();
+            for (var write : writes) replies.add(write.get(15, TimeUnit.SECONDS));
+            for (var sweep : sweeps) sweep.get(15, TimeUnit.SECONDS);
+            var last = locations.getCurrentLocation(id).orElseThrow();
+            assertThat(last.online()).isTrue();
+            assertThat(last.lastSeen()).isEqualTo(replies.stream()
+                    .map(r -> Instant.parse(r.get("last_seen").asText())).max(Instant::compareTo).orElseThrow());
+            assertThat(replies).anyMatch(r -> Instant.parse(r.get("last_seen").asText()).equals(last.lastSeen())
+                    && Math.abs(r.get("lat").asDouble() - last.lat()) < 0.00001);
+            assertThat(cleanup.removeStale()).isZero();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

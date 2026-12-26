@@ -17,6 +17,7 @@ class RedisLocationRepository {
     static final String HEARTBEAT = "tomato:location:{riders}:heartbeat";
     static final int BATCH = 256;
     private static final List<String> KEYS = List.of(GEO, HEARTBEAT);
+    private static final RedisScript<Long> CLEANUP = script("cleanup", Long.class);
     private static final RedisScript<Long> PING = script("ping", Long.class);
     private static final RedisScript<List> SNAPSHOTS = script("snapshots", List.class);
     private final StringRedisTemplate redis;
@@ -32,6 +33,11 @@ class RedisLocationRepository {
         script.setLocation(new ClassPathResource("redis/" + name + ".lua"));
         script.setResultType(type);
         return script;
+    }
+
+    long removeStale() {
+        return required(() -> redis.execute(CLEANUP, KEYS, Long.toString(settings.timeoutMillis()),
+                Integer.toString(BATCH)));
     }
 
     Instant ping(UUID id, double lat, double lng) {
