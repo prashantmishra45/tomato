@@ -188,7 +188,7 @@ A fresh assigned rider has a `rider_location` object with `lat` and `lng`. A sta
 
 ## Phase 5 customer support
 
-`POST /api/support/ask` requires a CUSTOMER bearer JWT and the owning customer. The body uses `{"order_id":"<uuid>","question":"Where is my order?"}` with a nonblank string up to 1000 characters. Invalid input returns 400. Authorization matches tracking. Verification precedes any external call.
+`POST /api/support/ask` requires a CUSTOMER bearer JWT and the owning customer. The body uses `{"order_id":"<uuid>","question":"Where is my order?"}` with a nonblank string up to 1000 characters. Invalid input returns 400. Authorization matches tracking. Verification precedes any external call. After a network-capable provider call the service rechecks ownership and fetches fresh facts. The response includes status, rider_location, rider_online, rider_last_seen, remaining_distance_km and facts_as_of. Distance uses the same assumed route multiplier as the ETA, rounded to two decimals. Location and distance are null when unavailable or terminal.
 
 ```json
 {"order_id":"6014cc4b-bee6-47c2-bf35-46c93147199a","answer":"Your order is ready at the restaurant. We are finding an available rider. An updated ETA is unavailable.","delay_category":"AWAITING_RIDER","stage_overdue":false,"eta_seconds":null}

@@ -169,7 +169,7 @@ Use the customer's bearer JWT for tracking and support. For the precise SSE and 
 | TRACKING_ENABLED | true. Enables SSE and the Pub/Sub subscriber |
 | SSE_TIMEOUT_SECONDS | 900. Also bounded by JWT expiration |
 | SSE_HEARTBEAT_SECONDS | 10. Keep-alive comment interval |
-| SSE_MAX_CONNECTIONS / SSE_MAX_CONNECTIONS_PER_CUSTOMER | 256 / 4 per application instance |
+| SSE_MAX_CONNECTIONS / SSE_MAX_CONNECTIONS_PER_CUSTOMER | 256 / 4 per application instance. Global range is 1–512 |
 | TRACKING_RECONCILE_INTERVAL_SECONDS | 5. Authoritative refresh even if notifications are missed |
 | ETA_AVERAGE_SPEED_KMH | 20 |
 | ETA_ROAD_DISTANCE_MULTIPLIER | 1.3 |
@@ -179,9 +179,11 @@ Use the customer's bearer JWT for tracking and support. For the precise SSE and 
 | GROQ_API_KEY | Blank by default. Set through private environment configuration |
 | GROQ_MODEL | openai/gpt-oss-20b, configurable by account availability |
 | AI_TIMEOUT_SECONDS | 6 for the entire exchange |
-| AI_MAX_TOOL_CALLS / AI_MAX_RESPONSE_TOKENS | 4 / 128 |
+| AI_MAX_TOOL_CALLS / AI_MAX_RESPONSE_TOKENS | 4 / 512 |
 
 When using Groq, the customer question and limited operational tool facts are sent to Groq. Exact rider positions and customer identifiers are omitted from backend tool outputs. Hosted support can choose which part of the grounded answer to emphasize. The default deterministic provider offers the same backend facts without an outbound call. ETA is an estimate based on geometry and configured assumptions, without traffic data.
+
+Run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase5-readiness.ps1` from the repository root with Docker and Node 22+ for the Phase 5.1 loopback benchmark. It runs the Phase 5 smoke, starts enabled and disabled writers against shared stores, exposes metrics only in the disposable stack and cleans it up. See [Phase 5.1 readiness results](docs/PHASE_5_1_READINESS.md).
 
 ## Deployment readiness
 
