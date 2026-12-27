@@ -665,9 +665,9 @@ function CustomerWorkspace() {
                     <StatCard
                       label="Distance"
                       value={
-                        <span className="text-base">
+                        <span className="text-base tabular-nums">
                           {snapshot?.remaining_distance_km != null
-                            ? `${snapshot.remaining_distance_km} km`
+                            ? `${snapshot.remaining_distance_km.toFixed(2)} km`
                             : '—'}
                         </span>
                       }

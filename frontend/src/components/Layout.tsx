@@ -94,7 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   to={to}
                   className={({ isActive }) =>
                     cn(
-                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0',
                       isActive
                         ? 'bg-brand-50 text-brand-700 dark:bg-brand-700/20 dark:text-brand-200'
                         : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',

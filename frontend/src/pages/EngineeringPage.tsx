@@ -96,7 +96,7 @@ export function EngineeringPage() {
               <BarChart data={LATENCY_SERIES} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="stage" tick={{ fontSize: 12, fill: 'var(--text-subtle)' }} />
-                <YAxis unit=" ms" tick={{ fontSize: 11, fill: 'var(--text-subtle)' }} />
+                <YAxis width={58} unit=" ms" tick={{ fontSize: 11, fill: 'var(--text-subtle)' }} />
                 <Tooltip
                   contentStyle={{
                     background: 'var(--surface)',
@@ -155,7 +155,7 @@ export function EngineeringPage() {
               <BarChart data={DENSE_PICKUP_COMPARISON} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="metric" tick={{ fontSize: 10, fill: 'var(--text-subtle)' }} />
-                <YAxis unit=" ms" tick={{ fontSize: 10, fill: 'var(--text-subtle)' }} />
+                <YAxis width={64} unit=" ms" tick={{ fontSize: 10, fill: 'var(--text-subtle)' }} />
                 <Tooltip
                   contentStyle={{
                     background: 'var(--surface)',
