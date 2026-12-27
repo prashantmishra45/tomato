@@ -73,7 +73,9 @@ services:
 
   caddy:
     <<: *service
-    image: caddy:2-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.edge
     networks:
       edge:
         ipv4_address: 172.29.77.2
@@ -83,7 +85,6 @@ services:
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST to the VM DNS name}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
       - caddyconfig:/config
     depends_on:

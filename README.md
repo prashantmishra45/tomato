@@ -49,6 +49,16 @@ Java 21 · Spring Boot 3.5 · Maven Wrapper · Spring MVC / Security OAuth2 Reso
 
 See [docs/AZURE.md](docs/AZURE.md) for deployment and operations commands. This is a single-host deployment with a single failure domain. Evaluator provisioning (`POST /api/eval/actors`) was enabled for production verification; keep it enabled only as required for evaluation and disable it afterward. Confirm effective `AI_LOG_LEVEL=INFO` on the running container before final submission.
 
+## Frontend (Phase 8 — React + TypeScript + Caddy same-origin)
+
+The `frontend/` app (React 19, strict TypeScript, Vite, Tailwind CSS v4, React Router, Leaflet/OpenStreetMap, Recharts, Vitest) provides role-based portals and engineering showcases without adding a runtime Node process on the Azure VM. [Dockerfile.edge](Dockerfile.edge) builds the static SPA and embeds it in Caddy, while [Caddyfile](Caddyfile) preserves `/api/*`, `/docs`, `/swagger-ui/*`, `/v3/api-docs*`, and `/actuator/health` without SPA fallback interception.
+
+- **Local frontend dev**: `cd frontend && npm ci && npm run dev` (proxies backend routes to `http://127.0.0.1:8080`).
+- **Checks**: `npm run typecheck && npm run lint && npm test && npm run build`.
+- **Pages**: Landing (`/`), Auth (`/auth`), Customer Portal with live `fetch()` SSE & AI support (`/customer`), Restaurant Portal (`/restaurant`), mobile-first Rider Portal (`/rider`), session-scoped Operations Command Center (`/ops`), Engineering Performance Dashboard (`/engineering`), Architecture Explorer (`/architecture`), and guided End-to-End Demo Flow (`/demo`).
+- **Payment security**: `PAYMENT_WEBHOOK_SECRET` is never exposed to the browser; the UI provides copyable signed CLI commands (`PowerShell` and `Bash/OpenSSL`).
+- **Zero CORS needed**: served same-origin behind Caddy.
+
 ## Local setup (Docker Compose)
 
 Install Docker with Compose v2, Node.js 22+ for scripts and JDK 21 for the Maven wrapper. The local defaults use PostgreSQL and Redis containers and deterministic support. For an optional development-only provider check, set a fresh process-scoped `GROQ_API_KEY` and run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase5-readiness.ps1 -LiveOnly`. This uses synthetic data and checks the provider and tool metrics inside an isolated local stack.

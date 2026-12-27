@@ -37,6 +37,8 @@ target/
 *.iml
 *.pem
 *.key
+frontend/node_modules/
+frontend/dist/
 *.p12
 *.pfx
 *.jks
