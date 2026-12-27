@@ -2,7 +2,7 @@ spring:
   application:
     name: tomato-live
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/tomato}
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:tomato}}
     username: ${DB_USER:tomato}
     password: ${DB_PASSWORD}
     hikari.data-source-properties.logServerErrorDetail: false
@@ -24,8 +24,15 @@ spring:
       accept-float-as-int: false
       fail-on-numbers-for-enums: true
 server:
+  # Set to "native" behind a trusted reverse proxy (e.g. Render, Railway, Fly, Caddy/Nginx).
+  # Keep "none" on direct connections so spoofed X-Forwarded-For headers cannot bypass IP rate limits.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   tomcat:
     connection-timeout: 10s
+    remoteip:
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+      internal-proxies: ${TRUSTED_PROXY_REGEX:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1}
   port: ${PORT:8080}
   error:
     include-stacktrace: never

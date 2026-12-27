@@ -1,0 +1,119 @@
+services:
+  - type: keyvalue
+    name: tomato-live-redis
+    plan: starter
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: starter
+    region: singapore
+    healthCheckPath: /actuator/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:MaxRAMPercentage=70.0 -XX:+UseG1GC"
+      - key: DB_HOST
+        fromDatabase:
+          name: tomato-live-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: tomato-live-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: tomato-live-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: tomato-live-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: tomato-live-db
+          property: password
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-live-redis
+          property: connectionString
+      # Paste a Base64-encoded 32+ byte random secret (e.g. openssl rand -base64 32).
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_TTL
+        value: "PT2H"
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_TOLERANCE_SECONDS
+        value: "300"
+      - key: FORWARD_HEADERS_STRATEGY
+        value: "native"
+      - key: DISPATCH_ENABLED
+        value: "true"
+      - key: DISPATCH_OFFER_TIMEOUT_SECONDS
+        value: "30"
+      - key: DISPATCH_WORKER_CONCURRENCY
+        value: "2"
+      - key: DISPATCH_BATCHING_ENABLED
+        value: "true"
+      - key: DISPATCH_BATCH_MAX_PICKUP_KM
+        value: "1.0"
+      - key: DISPATCH_BATCH_MAX_DROPOFF_KM
+        value: "2.0"
+      - key: DISPATCH_BATCH_MAX_DETOUR_KM
+        value: "2.5"
+      - key: DISPATCH_SURGE_ENABLED
+        value: "true"
+      - key: DISPATCH_SURGE_RATIO_THRESHOLD
+        value: "1.5"
+      - key: DISPATCH_SURGE_MAX_MULTIPLIER
+        value: "2.0"
+      - key: DISPATCH_SURGE_CAPACITY_WEIGHT_KM
+        value: "0.75"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: RATE_LIMIT_DEFAULT_MAX
+        value: "600"
+      - key: RATE_LIMIT_AUTH_MAX
+        value: "30"
+      - key: RATE_LIMIT_SUPPORT_MAX
+        value: "20"
+      - key: RATE_LIMIT_PING_MAX
+        value: "60"
+      - key: TRACKING_ENABLED
+        value: "true"
+      - key: SSE_TIMEOUT_SECONDS
+        value: "900"
+      - key: SSE_HEARTBEAT_SECONDS
+        value: "10"
+      - key: SSE_MAX_CONNECTIONS
+        value: "256"
+      - key: SSE_MAX_CONNECTIONS_PER_CUSTOMER
+        value: "4"
+      - key: AI_PROVIDER
+        value: "FALLBACK"
+      # Add rotated Groq key in dashboard before switching AI_PROVIDER to GROQ.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: "openai/gpt-oss-20b"
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: EVAL_MAX_ACTORS
+        value: "1500"
+
+databases:
+  - name: tomato-live-db
+    plan: starter
+    region: singapore
+    databaseName: tomato
+    databaseUser: tomato
+    postgresMajorVersion: "16"
