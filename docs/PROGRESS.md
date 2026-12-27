@@ -34,5 +34,5 @@ States are NOT STARTED, IN PROGRESS, IMPLEMENTED, VERIFIED and BLOCKED. VERIFIED
 | G2 moving rider simulator | VERIFIED | `scripts/phase6.ps1 -Orders 200`: 200 delivered, 100 moving riders, 0 errors, 0 violations |
 | Evaluator 300 orders in two minutes, 100 riders, zero invariant violations | VERIFIED | `scripts/phase6.ps1 -Orders 300`: 74.77 s submission, 76.53 s completion, 0 violations, worker kill recovered |
 | Dense pickup optimization | VERIFIED | `scripts/phase6-dense.ps1` before/after: p50 4.45 s → 1.08 s, p99 9.54 s → 1.43 s, PG commits 2,010 → 313. See PHASE_6_RESULTS.md |
-| Bonus batching, surge and rate limits | VERIFIED | Opt-in and disabled by default. 7 new tests in BonusPolicyTest, DispatchBonusApiTest and RateLimitApiTest |
-| Production deployment, optional dashboard and final audit | NOT STARTED | Phase 7 |
+| Bonus batching, surge and rate limits | VERIFIED | Opt-in in `application.yml`, enabled in `render.yaml`. 9 new tests + live `scripts/phase7-bonus-demo.ps1` + 300-order all-bonuses run |
+| Production deployment, walkthrough and final audit | IN PROGRESS | `render.yaml`, `scripts/phase7-prod-smoke.mjs`, `docs/WALKTHROUGH.md`, `README.md`, and trusted proxy headers ready; awaiting Render Starter Blueprint provisioning & live URL verification |

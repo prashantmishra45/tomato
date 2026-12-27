@@ -93,3 +93,14 @@ Addressed independent review findings on `feature/phase-6-validation`:
 - Hooked `RateLimitFilter.rejectAuthFailureIfLimited()` into `SecurityConfig`'s `unauthorized` `AuthenticationEntryPoint` so forged/invalid/missing JWT attempts are rate-limited under the `auth` IP quota (`401 → 429`) without weakening JWT validation.
 - Added regression tests in `BonusPolicyTest`, `DispatchBonusApiTest`, and `RateLimitApiTest`; `.\mvnw.cmd -B -ntp clean verify` passed **81 tests, 0 failures, 0 errors, 0 skips** (`02:31 min`).
 - Ran `scripts/phase6.ps1 -Orders 300 -Bonuses` (with `RATE_LIMIT_DEFAULT_MAX=600` after confirming default `120` tripped `429` on a busy polling rider): initial run saw one transient `ACCEPTED` timeout after `5m43s` without diagnostics; after adding failure log/activity dumping, the re-run passed in `76.81 s` (`74.77 s` submission), `0` errors, `0` lock waiters, `max_active_per_rider=1`, `46,471` Redis commands, and `0` invariant violations.
+
+## Phase 7 · 2026-12-27 (deployment preparation & submission docs)
+
+User reported independent approval of Phase 6.1 commit `88d4158` and CI run `51983220955`. Antigravity merged PR #3 into `main` (`0019c2b`, preserving genuine commit history), pushed `main`, and created `feature/phase-7-deployment`.
+
+- Added trusted proxy header configuration (`FORWARD_HEADERS_STRATEGY`, default `none`; `native` in `render.yaml`) and `DB_HOST`/`DB_PORT`/`DB_NAME` fallback support in `application.yml` so Render Blueprint injects individual PostgreSQL properties cleanly without breaking `DB_URL`.
+- Updated `.env.example` with all bonus variables (noting recommended `RATE_LIMIT_DEFAULT_MAX=600`), `FORWARD_HEADERS_STRATEGY`, and Groq key rotation reminder.
+- Confirmed `TrackingController` already sets `Cache-Control: no-store` and `X-Accel-Buffering: no`.
+- Added `scripts/phase7-bonus-demo.ps1` / `.mjs`. First Docker build hit a transient Maven Central download drop; retry passed cleanly: `batching_max_simultaneous_active=2`, `batching_far_order_offered=0`, `batching_third_order_offered=0`, `surge_far_multi_offers=2`, `surge_first_offer_went_to_multi_slot=true`, `rate_limit_default_header=600`, `rate_limit_ping_header=60`.
+- Per user selection (**Render Starter**, initial `AI_PROVIDER=FALLBACK` until rotated Groq key is added in the dashboard), authored `render.yaml` (Singapore region, PostgreSQL 16, Redis 7 `noeviction` private network, all 3 bonuses enabled, `RATE_LIMIT_DEFAULT_MAX=600`, `FORWARD_HEADERS_STRATEGY=native`) and zero-Docker public smoke script `scripts/phase7-prod-smoke.mjs`.
+- Authored `docs/WALKTHROUGH.md` and finalized `README.md` with benchmark results, reproduction commands, compliance summary, and known limitations. No live Render URL is claimed until deployed and verified.
