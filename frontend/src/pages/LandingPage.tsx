@@ -112,31 +112,41 @@ export function LandingPage() {
                 Explore idempotent orders, HMAC-signed payment webhooks, nearest-rider dispatch, live SSE
                 tracking, and Groq-powered grounded support on a single production-verified backend.
               </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link to="/demo">
-                  <Button size="lg">
-                    Launch End-to-End Demo
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-                <Link to="/engineering">
-                  <Button size="lg" variant="outline">
-                    <Activity className="h-4 w-4" />
-                    Production Benchmarks
-                  </Button>
-                </Link>
-                <a href="/docs" target="_blank" rel="noreferrer">
-                  <Button size="lg" variant="ghost">
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link to="/demo">
+                    <Button size="lg">
+                      Launch End-to-End Demo
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                  <Link to="/engineering">
+                    <Button size="lg" variant="outline">
+                      <Activity className="h-4 w-4" />
+                      Production Benchmarks
+                    </Button>
+                  </Link>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-sm">
+                  <a
+                    href="/docs"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                  >
                     Swagger /docs
                     <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
-                </a>
-                <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer">
-                  <Button size="lg" variant="ghost">
-                    GitHub
+                  </a>
+                  <a
+                    href={GITHUB_REPO_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                  >
+                    GitHub Repository
                     <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
-                </a>
+                  </a>
+                </div>
               </div>
             </div>
 

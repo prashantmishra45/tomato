@@ -36,10 +36,17 @@ curl -fsS -X POST "$BASE/api/payments/webhook" -H 'Content-Type: application/jso
   return (
     <div className="space-y-3">
       <Alert tone="info" title="Security boundary: no webhook signing in browser code">
-        <span className="inline-flex items-center gap-1">
-          <Lock className="h-3 w-3 shrink-0" />
-          <code>PAYMENT_WEBHOOK_SECRET</code> is never exposed to the browser. Run one of these signed CLI commands to trigger <code>POST /api/payments/webhook</code> directly against the backend.
-        </span>
+        <p className="leading-relaxed break-words">
+          <Lock className="inline h-3 w-3 mr-1 align-[-2px]" />
+          <code className="rounded bg-sky-100/80 dark:bg-sky-900/50 px-1 py-0.5 font-mono text-[11px]">
+            PAYMENT_WEBHOOK_SECRET
+          </code>{' '}
+          is never exposed to the browser. Run one of these signed CLI commands to trigger{' '}
+          <code className="rounded bg-sky-100/80 dark:bg-sky-900/50 px-1 py-0.5 font-mono text-[11px]">
+            POST /api/payments/webhook
+          </code>{' '}
+          directly against the backend.
+        </p>
       </Alert>
 
       <div className="space-y-2">

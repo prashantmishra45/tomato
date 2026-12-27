@@ -93,11 +93,16 @@ export function EngineeringPage() {
           />
           <CardContent className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={LATENCY_SERIES} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <BarChart data={LATENCY_SERIES} margin={{ top: 18, right: 14, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="stage" tick={{ fontSize: 12, fill: 'var(--text-subtle)' }} />
-                <YAxis width={58} unit=" ms" tick={{ fontSize: 11, fill: 'var(--text-subtle)' }} />
+                <YAxis
+                  width={62}
+                  tickFormatter={(v: number) => `${v}ms`}
+                  tick={{ fontSize: 11, fill: 'var(--text-subtle)' }}
+                />
                 <Tooltip
+                  formatter={(v) => [`${v} ms`, undefined]}
                   contentStyle={{
                     background: 'var(--surface)',
                     borderColor: 'var(--border)',
@@ -121,11 +126,17 @@ export function EngineeringPage() {
           />
           <CardContent className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={LOCAL_WORKLOAD_COMPARISON} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <BarChart data={LOCAL_WORKLOAD_COMPARISON} margin={{ top: 18, right: 14, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="run" tick={{ fontSize: 10, fill: 'var(--text-subtle)' }} />
-                <YAxis domain={[0, 135]} unit="s" tick={{ fontSize: 11, fill: 'var(--text-subtle)' }} />
+                <YAxis
+                  width={44}
+                  domain={[0, 140]}
+                  tickFormatter={(v: number) => `${v}s`}
+                  tick={{ fontSize: 11, fill: 'var(--text-subtle)' }}
+                />
                 <Tooltip
+                  formatter={(v) => [`${v} s`, undefined]}
                   contentStyle={{
                     background: 'var(--surface)',
                     borderColor: 'var(--border)',
@@ -134,7 +145,12 @@ export function EngineeringPage() {
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <ReferenceLine y={120} stroke="#e03a24" strokeDasharray="6 4" label={{ value: '120s limit', fill: '#e03a24', fontSize: 11 }} />
+                <ReferenceLine
+                  y={120}
+                  stroke="#e03a24"
+                  strokeDasharray="6 4"
+                  label={{ value: '120s limit', fill: '#e03a24', fontSize: 11, position: 'insideTopRight' }}
+                />
                 <Bar dataKey="submitSec" name="Submit (s)" fill="#0284c7" radius={[5, 5, 0, 0]} />
                 <Bar dataKey="completeSec" name="Complete (s)" fill="#059669" radius={[5, 5, 0, 0]} />
               </BarChart>
@@ -152,11 +168,16 @@ export function EngineeringPage() {
           />
           <CardContent className="h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={DENSE_PICKUP_COMPARISON} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <BarChart data={DENSE_PICKUP_COMPARISON} margin={{ top: 18, right: 14, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="metric" tick={{ fontSize: 10, fill: 'var(--text-subtle)' }} />
-                <YAxis width={64} unit=" ms" tick={{ fontSize: 10, fill: 'var(--text-subtle)' }} />
+                <YAxis
+                  width={68}
+                  tickFormatter={(v: number) => `${v}ms`}
+                  tick={{ fontSize: 10, fill: 'var(--text-subtle)' }}
+                />
                 <Tooltip
+                  formatter={(v) => [`${v} ms`, undefined]}
                   contentStyle={{
                     background: 'var(--surface)',
                     borderColor: 'var(--border)',
@@ -179,10 +200,10 @@ export function EngineeringPage() {
           />
           <CardContent className="h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={DENSE_PICKUP_RESOURCES} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <BarChart data={DENSE_PICKUP_RESOURCES} margin={{ top: 18, right: 14, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="metric" tick={{ fontSize: 12, fill: 'var(--text-subtle)' }} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--text-subtle)' }} />
+                <YAxis width={50} tick={{ fontSize: 11, fill: 'var(--text-subtle)' }} />
                 <Tooltip
                   contentStyle={{
                     background: 'var(--surface)',

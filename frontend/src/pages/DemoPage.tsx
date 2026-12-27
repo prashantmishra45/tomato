@@ -228,52 +228,60 @@ export function DemoPage() {
                 title="Switch Role Session (Zero Auth Bypass)"
                 description="Explicitly switches the active bearer JWT between your provisioned demo actors."
               />
-              <CardContent className="grid gap-2 sm:grid-cols-3">
-                {demoSession.customers[0] && (
+              <CardContent className="grid gap-2 sm:grid-cols-2">
+                {demoSession.customers.map((customer, i) => (
                   <Link
+                    key={customer.id}
                     to="/customer"
-                    onClick={() => switchDemoActor('CUSTOMER', demoSession.customers[0]!)}
+                    onClick={() => switchDemoActor('CUSTOMER', customer)}
                     className="rounded-lg border border-[var(--border)] p-3 hover:border-brand-500 transition-colors"
                   >
                     <RoleBadge role="CUSTOMER" />
                     <p className="mt-2 text-xs font-semibold flex items-center gap-1">
-                      <ShoppingBag className="h-3.5 w-3.5" /> Customer <ArrowRight className="h-3 w-3 ml-auto" />
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      {demoSession.customers.length > 1 ? `Customer #${i + 1}` : 'Customer'}
+                      <ArrowRight className="h-3 w-3 ml-auto" />
                     </p>
                     <p className="mt-0.5 font-mono text-[10px] text-[var(--text-subtle)]">
-                      {shortId(demoSession.customers[0].id)}
+                      {shortId(customer.id)}
                     </p>
                   </Link>
-                )}
-                {demoSession.restaurants[0] && (
+                ))}
+                {demoSession.restaurants.map((restaurant, i) => (
                   <Link
+                    key={restaurant.id}
                     to="/restaurant"
-                    onClick={() => switchDemoActor('RESTAURANT', demoSession.restaurants[0]!)}
+                    onClick={() => switchDemoActor('RESTAURANT', restaurant)}
                     className="rounded-lg border border-[var(--border)] p-3 hover:border-brand-500 transition-colors"
                   >
                     <RoleBadge role="RESTAURANT" />
                     <p className="mt-2 text-xs font-semibold flex items-center gap-1">
-                      <UtensilsCrossed className="h-3.5 w-3.5" /> Restaurant <ArrowRight className="h-3 w-3 ml-auto" />
+                      <UtensilsCrossed className="h-3.5 w-3.5" />
+                      {demoSession.restaurants.length > 1 ? `Restaurant #${i + 1}` : 'Restaurant'}
+                      <ArrowRight className="h-3 w-3 ml-auto" />
                     </p>
                     <p className="mt-0.5 font-mono text-[10px] text-[var(--text-subtle)]">
-                      {shortId(demoSession.restaurants[0].id)}
+                      {shortId(restaurant.id)}
                     </p>
                   </Link>
-                )}
-                {demoSession.riders[0] && (
+                ))}
+                {demoSession.riders.map((rider, i) => (
                   <Link
+                    key={rider.id}
                     to="/rider"
-                    onClick={() => switchDemoActor('RIDER', demoSession.riders[0]!)}
+                    onClick={() => switchDemoActor('RIDER', rider)}
                     className="rounded-lg border border-[var(--border)] p-3 hover:border-brand-500 transition-colors"
                   >
                     <RoleBadge role="RIDER" />
                     <p className="mt-2 text-xs font-semibold flex items-center gap-1">
-                      <Bike className="h-3.5 w-3.5" /> Rider #1 <ArrowRight className="h-3 w-3 ml-auto" />
+                      <Bike className="h-3.5 w-3.5" /> Rider #{i + 1}
+                      <ArrowRight className="h-3 w-3 ml-auto" />
                     </p>
                     <p className="mt-0.5 font-mono text-[10px] text-[var(--text-subtle)]">
-                      {shortId(demoSession.riders[0].id)}
+                      {shortId(rider.id)} · cap {rider.capacity ?? demoSession.riderCapacity}
                     </p>
                   </Link>
-                )}
+                ))}
               </CardContent>
             </Card>
           )}
