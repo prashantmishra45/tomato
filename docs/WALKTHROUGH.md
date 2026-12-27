@@ -39,7 +39,7 @@ Immutable versioned migrations `V1`–`V5` (Hibernate `ddl-auto: validate`):
 
 - `GET /api/orders/{id}/track` authorizes the owning `CUSTOMER` before opening the stream and sets `Cache-Control: no-store` and `X-Accel-Buffering: no` to discourage proxy buffering. The public smoke must observe the first frame before sending payment.
 - State mutations publish UUID invalidations **after commit** (and rider pings after Redis write) via Redis Pub/Sub. Clients receive full reconciled snapshots, so dropped notifications self-heal via periodic reconciliation (default 5 s).
-- Bounded per-instance (`256` locally, `64` in the Blueprint) and per-customer (`4`) connection caps return `429`. An on-demand delivery pool isolates stalled clients: a separate 8-permit refresh gate is released before socket writes, and each subscriber holds at most one delivery task and one dirty flag.
+- Bounded per-instance (`256` on the VM) and per-customer (`4`) connection caps return `429`. An on-demand delivery pool isolates stalled clients: a separate 8-permit refresh gate is released before socket writes, and each subscriber holds at most one delivery task and one dirty flag.
 - **ETA assumptions**: Haversine straight-line distance × road multiplier (`1.3`) ÷ assumed speed (`20 km/h`), plus `120 s` pickup buffer before pickup. No live traffic feed; stale/offline or terminal orders suppress position and ETA.
 
 ## 7. Grounded AI customer support (2 min)
@@ -50,7 +50,7 @@ Immutable versioned migrations `V1`–`V5` (Hibernate `ddl-auto: validate`):
 
 ## 8. Bonus features (1.5 min)
 
-All opt-in via environment variables (disabled by default in `application.yml`, enabled in the proposed free Blueprint):
+All opt-in via environment variables (disabled by default in `application.yml`, enabled in the Azure stack):
 - **Route-compatible two-order batching**: `RouteBatchPolicy` checks pickup gap (`≤ 1.0 km`), drop-off gap (`≤ 2.0 km`), best two-stop detour (`≤ 2.5 km`), and a strict 2-order ceiling. `DispatchProcessor.issue()` checks `reservedRoutes()` (active assignments + other unexpired `PENDING` offers) under locks; `AssignmentService.accept()` revalidates active assignments.
 - **Surge-aware dispatch**: `SurgePolicy` compares nearby `WAITING` `READY` demand vs available supply; at or above `1.5`, shifts effective distance by `(freeSlots - 1) × capacityWeightKm × multiplier` (dispatch scoring only, never alters order pricing).
 - **Distributed API rate limiting**: `RateLimitFilter` runs an atomic Redis Lua fixed-window counter (`X-RateLimit-*`, `Retry-After`, HTTP `429`), keys authenticated requests by JWT `sub`, keys unauthenticated and **invalid/forged Bearer JWT failures** by IP inside the `unauthorized` entry point without weakening JWT checks, exempts health/docs/eval/webhook, and uses `server.forward-headers-strategy=native` behind trusted reverse proxies.
@@ -65,6 +65,6 @@ All opt-in via environment variables (disabled by default in `application.yml`, 
 
 ## Hosting and recovery checks
 
-Use the [deployment runbook](../README.md#deploy-for-0-on-render-neon-and-groq) to provision Render Free Web and Key Value, Neon Free PostgreSQL 16 with verified TLS, and a Groq Free key. The design target of 50,000 daily orders is independent of this demo budget. The free web process sleeps after idle periods. A Redis restart clears presence and queued messages. Demonstrate recovery with `scripts/phase7-bonus-demo.ps1`, which restarts the application after a cache reset, confirms a paid order is still waiting, sends a fresh ping and verifies a single released assignment.
+Use the [Azure runbook](AZURE.md) to provision an Ubuntu VM under the student spending limit. Show the Caddy ingress, private storage network, named volumes and restart policies in `compose.production.yml`. PostgreSQL retains assignment and recovery state. Redis AOF reduces data loss across restarts. Riders must resume pings following a longer interruption.
 
-The smoke and recovery checks use local Compose. Public HTTPS streaming, ingress proxy trust, hosted PostgreSQL certificate validation, live provider access with the deployment key and capacity under Render CPU limits await a deployed service.
+A local 300-order Caddy rehearsal followed by container recreation verified persisted releases, Redis state and HTTPS streaming with a local CA. The separate volatile Redis demo in `scripts/phase7-bonus-demo.ps1` checks recovery after a complete cache loss. Public Azure TLS, the hosted Groq exchange and VM performance require a live deployment.

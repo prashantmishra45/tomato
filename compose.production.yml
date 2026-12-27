@@ -1,0 +1,104 @@
+# Standalone Linux VM stack. Only Caddy publishes ports.
+name: tomato-live
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    networks: [storage]
+    environment:
+      POSTGRES_DB: tomato
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tomato", "-d", "tomato"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    networks: [storage]
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  app:
+    <<: *service
+    build: .
+    networks:
+      edge:
+        ipv4_address: 172.29.77.3
+      storage:
+    stop_grace_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx768m -Xss512k -XX:ActiveProcessorCount=2"
+      SERVER_TOMCAT_THREADS_MAX: "64"
+      DB_URL: jdbc:postgresql://postgres:5432/tomato
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Set PAYMENT_WEBHOOK_SECRET}
+      FORWARD_HEADERS_STRATEGY: native
+      SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES: '172[.]29[.]77[.]2'
+      DISPATCH_BATCHING_ENABLED: "true"
+      DISPATCH_SURGE_ENABLED: "true"
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_DEFAULT_MAX: "600"
+      EVAL_ENABLED: ${EVAL_ENABLED:-false}
+      AI_PROVIDER: ${AI_PROVIDER:-GROQ}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      LOGGING_LEVEL_COM_TOMATOLIVE_AI: ${AI_LOG_LEVEL:-INFO}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    networks:
+      edge:
+        ipv4_address: 172.29.77.2
+    ports:
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:80:80"
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:443:443"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST to the VM DNS name}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.29.77.0/28
+  storage:
+    internal: true
+volumes:
+  pgdata:
+  redisdata:
+  caddydata:
+  caddyconfig:

@@ -1,4 +1,4 @@
-// Invoke via phase6.ps1, which provisions and destroys the isolated Compose project.
+// phase6.ps1 runs the two-worker crash test. --https runs a single VM on a fresh database.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -6,14 +6,26 @@ import { readFile } from 'node:fs/promises';
 import { createHmac, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 const count = Number(process.argv[2]), worker = process.argv[3];
-assert.ok([200,300].includes(count) && /^[a-f0-9]{64}$/.test(worker));
-assert.match(process.env.COMPOSE_PROJECT_NAME, /^tomato-validation-[a-f0-9]{8}$/);
+const vm = worker === '--https';
+assert.ok([200,300].includes(count));
+if (vm) {
+    assert.equal(process.env.COMPOSE_FILE, 'compose.production.yml');
+    assert.match(process.env.PUBLIC_HOST ?? '', /^[a-z0-9.-]+$/i);
+    assert.ok(process.env.PAYMENT_WEBHOOK_SECRET);
+} else {
+    assert.match(worker, /^[a-f0-9]{64}$/);
+    assert.match(process.env.COMPOSE_PROJECT_NAME, /^tomato-validation-[a-f0-9]{8}$/);
+}
 const docker = async (...args) => (await promisify(execFile)('docker',args)).stdout.trim();
 const service = (name,...args) => docker('compose','exec','-T',name,...args);
 const sql = query => service('postgres','psql','-XAt','-v','ON_ERROR_STOP=1','-U','tomato','-c',query);
 const redisOps = async () => Number((await service('redis','redis-cli','info','stats')).match(/total_commands_processed:(\d+)/)[1]);
 const samples = {}, errors = {};
-const base = 'http://127.0.0.1:8080';
+const base = vm ? 'https://' + process.env.PUBLIC_HOST : 'http://127.0.0.1:8080';
+if (vm) {
+    assert.equal(await sql('select count(*) from orders'), '0', 'Use a fresh evaluation database');
+    assert.equal(await sql('select count(*) from riders'), '0', 'Use an isolated evaluation stack');
+}
 function record(key,ms) { (samples[key] ??= []).push(ms); }
 function dist(values) {
     const sorted = values.toSorted((a,b)=>a-b);
@@ -24,7 +36,7 @@ async function request(label,path,actor,body,extra={}) {
     try {
         const headers={'Content-Type':'application/json',...extra};
         if(actor) headers.Authorization='Bearer '+actor.token;
-        const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers,
+        const response=await fetch(base+path,{redirect:'error',method:body===undefined?'GET':'POST',headers,
             body:body===undefined?undefined:JSON.stringify(body), signal:AbortSignal.timeout(20000)});
         if (!response.ok) throw Error(label+' HTTP '+response.status);
         return await response.json();
@@ -43,7 +55,7 @@ const close=[], tracking=[], deliveredStart=new Map();
 async function subscribe(id,owner,slow) {
     const ctl=new AbortController(); close.push(ctl);
     const response=await fetch(base+'/api/orders/'+id+'/track',{
-        headers:{Authorization:'Bearer '+owner.token,Accept:'text/event-stream'},signal:ctl.signal});
+        headers:{Authorization:'Bearer '+owner.token,Accept:'text/event-stream'},redirect:'error',signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(360000)])});
     assert.equal(response.status,200);
     if(slow) return; // Leave body unread while peers consume terminal events.
     tracking.push((async()=>{
@@ -109,7 +121,7 @@ try {
         loop(1200,()=>pool(actors.riders,12,poll)),
         loop(1000,async()=>{
             locks.push(Number(await sql("select count(*) from pg_stat_activity where wait_event_type='Lock'")));
-            if(done>=count/2 && !crashed) {
+            if(!vm && done>=count/2 && !crashed) {
                 await docker('kill',worker); crashed=true;
             }
         })
@@ -121,7 +133,7 @@ try {
         samples_with_waiters:locks.filter(Boolean).length,worker_killed:crashed,movement_rounds:tick,
         latency:Object.fromEntries(Object.entries(samples).map(([k,v])=>[k,{n:v.length,ms:dist(v)}])),audit};
     console.log(JSON.stringify(report));
-    assert.ok(crashed && submissionMs<=120000 && done===count && tick>1);
+    assert.ok((vm || crashed) && submissionMs<=120000 && done===count && tick>1);
     assert.equal(samples.delivery_request_to_terminal_sse.length,8);
     for(const k of ['delivered','assignments','latency_samples']) assert.equal(audit[k],count,k);
     for(const k of ['duplicates','capacity_violations','reservation_violations','negative_counts','accepted_expired','wrong_deadlines','unreleased',
