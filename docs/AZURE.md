@@ -142,3 +142,22 @@ Track the remaining student balance in Azure Education. Deallocate from PowerShe
 # To resume later
 & $az vm start --subscription $sub -g "rg-$label" -n tomato
 ```
+
+## 6. Phase 8 frontend deploy & rollback (after PR #5 approval)
+
+`compose.production.yml` builds `Dockerfile.edge`, which embeds the built React SPA into Caddy with zero extra runtime Node process and preserves `/api/*`, `/docs`, `/swagger-ui/*`, `/v3/api-docs*`, and `/actuator/health`.
+
+```bash
+# Deploy approved Phase 8 revision (preserves pgdata, redisdata, caddydata volumes)
+git fetch origin
+git checkout --detach <APPROVED_PHASE_8_SHA>
+stack() { sudo docker compose --env-file /etc/tomato-live.env -f compose.production.yml "$@"; }
+stack config --quiet
+stack up --build -d --wait --wait-timeout 300 caddy app
+curl -fsS "https://$fqdn/actuator/health"
+curl -fsSI "https://$fqdn/" | head -n 5
+
+# Rollback to backend-only Phase 7 revision af8ffc9 if needed
+git checkout --detach af8ffc973d6b7d0f84222a261a8bd0f74953ef04
+stack up --build -d --wait --wait-timeout 300 caddy
+```
