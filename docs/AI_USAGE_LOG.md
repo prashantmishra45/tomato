@@ -123,3 +123,13 @@ Antigravity resumed the interrupted Phase 7 Azure deployment work on `feature/ph
 - Fixed `ping.lua` to preserve monotonic heartbeats across small backward clock steps (`existing > now` and `existing - now <= 5000` ms) while allowing far-future corrupt scores to recover on the next real ping. Added `pingIsMonotonicAcrossSmallBackwardClockStepAndRecoversFromFarFutureScore` in `LocationApiTest` without weakening any existing assertions.
 - Verified `LocationApiTest` passed **3/3 consecutive runs** (`11/11` each), then `.\mvnw.cmd -B -ntp clean verify` passed **85 tests, 0 failures, 0 errors, 0 skips** (`02:22 min`).
 - Reviewed `Caddyfile`, `compose.production.yml` (internal-only `storage` network, fixed Caddy IP `172.29.77.2` trusted by Tomcat, Redis AOF + `noeviction`, persistent volumes), `docs/AZURE.md`, `scripts/azure-vm.ps1`, `scripts/phase6.mjs` (`--https` mode), `GroqProvider.java` (DEBUG integer tool count only), `.env.example`, `README.md`, and `docs/WALKTHROUGH.md`. No new VM provisioned, no Azure cost incurred, and no live deployment performed yet.
+
+## Phase 7 final submission-readiness audit · 2026-12-27
+
+User provided verified Azure production evidence for deployed revision `af8ffc973d6b7d0f84222a261a8bd0f74953ef04` at `https://tomato-live.indiasouthcentral.cloudapp.azure.com` (85 tests + GitHub CI green).
+
+- Audited mandatory requirements (M1–M7, engineering) and bonuses (A–C) against implementation and separated production evidence from local test results.
+- Audited security: zero tracked secrets; `PaymentController` verifies raw `byte[]` HMAC-SHA256 before JSON parsing with strict duplicate-key/trailing-token rejection; `EvaluationController` gated by `tomato.eval-enabled`; `RateLimitFilter` enforces `RATE_LIMIT_DEFAULT_MAX=600` plus invalid-JWT IP throttling with exact Caddy proxy trust (`172.29.77.2`); **no CORS configured** (noted as a Phase 8 frontend constraint).
+- Updated `README.md`, `docs/PROGRESS.md`, `docs/WALKTHROUGH.md`, and `docs/AZURE.md` with Azure as the primary deployed path and removed the stale `render.yaml` claim from `PROGRESS.md` (kept `render.yaml` and `DeploymentConfigTest` untouched to avoid breaking tests or deleting historical artifacts).
+- Recorded honest caveats: no worker kill during prod run, `max_active_per_rider=1` in prod run, Redis AOF verified without claiming every key survived recreation, effective `AI_LOG_LEVEL=INFO` still to be confirmed on the running container, and `EVAL_ENABLED` window to be confirmed against original competition instructions.
+- No code changes, no Azure mutations, no frontend work started, and no PR merge performed.

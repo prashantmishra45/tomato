@@ -1,5 +1,12 @@
 # Azure for Students deployment
 
+> **Live deployment verified (`af8ffc973d6b7d0f84222a261a8bd0f74953ef04`)**
+> - Base URL: `https://tomato-live.indiasouthcentral.cloudapp.azure.com` (Swagger `/docs`, health `/actuator/health`)
+> - VM: Ubuntu 24.04 (`2` vCPU, `4` GiB RAM), env file `/etc/tomato-live.env` (`600 root root`)
+> - Verified: 300 orders / 100 riders / 1,700 pings (`74.756 s` submit, `76.344 s` complete, `3.93/s`, `0` errors/violations/lock waiters, `READY→offer` `599/1223/2041 ms`, `READY→assign` `1374/2634/3471 ms`, SSE p95 `398 ms`), PostgreSQL retained 300 released assignments after full container recreation, Redis AOF enabled, external `/docs` reachable, end-to-end smoke passed (SSE terminal EOF, ETA `293s→36s`, AI `RIDER_EN_ROUTE_TO_PICKUP`, live Groq `calls=1`), HTTPS health `UP` after restart.
+> - Pending operational check: confirm effective `AI_LOG_LEVEL=INFO` on the running app container (`stack exec -T app printenv LOGGING_LEVEL_COM_TOMATOLIVE_AI`) and confirm `EVAL_ENABLED` state per competition instructions.
+> - Caveats: production run did not kill a worker mid-run and recorded `max_active_per_rider=1`; do not claim every Redis record survived recreation.
+
 Use a dedicated Ubuntu 24.04 x64 VM for evaluation. The VM, Standard public IPv4, managed OS disk and outbound traffic can consume the $100 student credit. Confirm the **Azure for Students** offer, remaining credit, expiry and **Spending limit On** in the Azure portal first. Review the [pricing calculator](https://azure.microsoft.com/pricing/calculator/) for the region and intended runtime. Stop if Azure asks for an upgrade, a payment method or removal of the limit. Use the standard Canonical Ubuntu image and avoid Marketplace add-ons. [Azure spending limits](https://learn.microsoft.com/azure/cost-management-billing/manage/spending-limit)
 
 ## 1. Create the VM from Windows PowerShell

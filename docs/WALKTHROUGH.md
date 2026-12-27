@@ -57,14 +57,18 @@ All opt-in via environment variables (disabled by default in `application.yml`, 
 
 ## 9. Performance evidence & honest trade-offs (1.5 min)
 
-- **84 automated tests pass locally** (0 failures, 0 errors, 0 skips) with real PostgreSQL 16 & Redis 7 Testcontainers.
-- **300-order / 100-rider benchmark** (defaults, mid-run `docker kill`): `74.77 s` submit, `76.53 s` complete, `0` errors, `0` sampled lock waiters, `READY → offer` p50/p95/p99 `611 / 1,619 / 4,121 ms`, `READY → assignment` `1,403 / 2,988 / 5,492 ms`, `0` invariant violations.
-- **300-order all-bonuses run** (`RATE_LIMIT_DEFAULT_MAX=600`): `74.77 s` submit, `76.81 s` complete, `0` errors, `0` sampled lock waiters, `46,471` Redis commands (vs `20,565` without rate limiting), `0` invariant violations.
-- **Dense-pickup optimization (200 riders, 25 burst orders)**: `READY → offer` p50 `4.45 s → 1.08 s`, p99 `9.54 s → 1.43 s`, PG commits `2,010 → 313`.
-- **Known trade-offs**: client-supplied mock INR totals (no menu catalog); no refunds; single-host loopback benchmarks (not multi-region load); `GEOPOS` introduces minor coordinate quantization; Haversine ETA lacks live traffic; Redis outage fails closed on location/dispatch while rate limiter fails open with metric.
+- **85 automated tests pass** (0 failures, 0 errors, 0 skips; GitHub CI green on `af8ffc9`) with real PostgreSQL 16 & Redis 7 Testcontainers.
+- **Live Azure production (`https://tomato-live.indiasouthcentral.cloudapp.azure.com`, 2 vCPU / 4 GiB RAM, `af8ffc9`)**:
+  - 300 orders / 100 riders / 1,700 pings: `74.756 s` submit, `76.344 s` complete (`3.93 orders/s`), `0` errors, `0` sampled lock waiters, `0` invariant violations.
+  - `READY → offer` p50/p95/p99: `599 / 1,223 / 2,041 ms`; `READY → assignment`: `1,374 / 2,634 / 3,471 ms`; terminal SSE p95: `398 ms`.
+  - Smoke test: Swagger `/docs` reachable, SSE terminal EOF confirmed, ETA `293s → 36s` on movement, AI support `RIDER_EN_ROUTE_TO_PICKUP`, live Groq tool exchange (`calls=1`), health `UP` after restart.
+  - Caveats: production benchmark did not kill a worker mid-run and recorded `max_active_per_rider=1`; Redis AOF enabled without claiming every Redis key survived recreation.
+- **Local Docker Desktop benchmarks**:
+  - 300-order / 100-rider (defaults, mid-run `docker kill`): `74.77 s` submit, `76.53 s` complete, `0` errors, `0` sampled lock waiters, `READY → offer` p50/p95/p99 `611 / 1,619 / 4,121 ms`, `READY → assignment` `1,403 / 2,988 / 5,492 ms`, `0` invariant violations.
+  - 300-order all-bonuses (`RATE_LIMIT_DEFAULT_MAX=600`): `74.77 s` submit, `76.81 s` complete, `0` errors, `0` sampled lock waiters, `46,471` Redis commands (vs `20,565` without rate limiting), `0` invariant violations.
+  - Dense-pickup optimization (200 riders, 25 burst orders): `READY → offer` p50 `4.45 s → 1.08 s`, p99 `9.54 s → 1.43 s`, PG commits `2,010 → 313`.
+- **Known trade-offs**: client-supplied mock INR totals (no menu catalog); no refunds; single-host VM; `GEOPOS` introduces minor coordinate quantization; Haversine ETA lacks live traffic; Redis outage fails closed on location/dispatch while rate limiter fails open with metric.
 
 ## Hosting and recovery checks
 
-Use the [Azure runbook](AZURE.md) to provision an Ubuntu VM under the student spending limit. Show the Caddy ingress, private storage network, named volumes and restart policies in `compose.production.yml`. PostgreSQL retains assignment and recovery state. Redis AOF reduces data loss across restarts. Riders must resume pings following a longer interruption.
-
-A local 300-order Caddy rehearsal followed by container recreation verified persisted releases, Redis state and HTTPS streaming with a local CA. The separate volatile Redis demo in `scripts/phase7-bonus-demo.ps1` checks recovery after a complete cache loss. Public Azure TLS, the hosted Groq exchange and VM performance require a live deployment.
+Use the [Azure runbook](AZURE.md) to operate the Ubuntu VM (`compose.production.yml`, Caddy ingress, `internal: true` storage network, named volumes, restart policies, Redis AOF + `noeviction`). PostgreSQL retained all 300 released assignments after full container recreation in production. Separate local recovery demo (`scripts/phase7-bonus-demo.ps1`) verified recovery after complete cache loss. Confirm effective `AI_LOG_LEVEL=INFO` on the running container and follow the competition rules for `EVAL_ENABLED`.

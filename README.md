@@ -38,13 +38,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for lock ordering, Lua scripts, and trans
 
 Java 21 · Spring Boot 3.5 · Maven Wrapper · Spring MVC / Security OAuth2 Resource Server (HS256 JWT) · BCrypt · Spring Data JPA · Flyway (`V1`–`V5`) · PostgreSQL 16 · Spring Data Redis · Redis 7 (GEO, Streams, Pub/Sub, Lua) · Server-Sent Events · Optional Groq tool calling (`openai/gpt-oss-20b`) · springdoc OpenAPI (`/docs`) · Actuator (`/actuator/health`) · Docker Compose / Caddy / Azure Linux VM · JUnit 5 & Testcontainers · GitHub Actions.
 
-## Azure for Students deployment
+## Live production deployment (Azure Ubuntu VM)
 
-Use the [VM setup and verification commands](docs/AZURE.md). The [production Compose stack](compose.production.yml) runs Caddy, Spring Boot, PostgreSQL 16 and Redis 7 on one Ubuntu VM. Caddy publishes 80/443 and manages certificates. PostgreSQL, Redis AOF and Caddy state use persistent volumes. The application enables all three bonuses, uses Groq with deterministic fallback and keeps evaluator provisioning disabled unless explicitly enabled.
+- **Base URL**: https://tomato-live.indiasouthcentral.cloudapp.azure.com
+- **Swagger UI**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/docs
+- **OpenAPI JSON**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/v3/api-docs
+- **Health check**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/actuator/health
+- **Verified deployed revision**: `af8ffc973d6b7d0f84222a261a8bd0f74953ef04` (`feature/phase-7-deployment`, PR #4)
+- **Host**: Azure Ubuntu 24.04 VM (`2` vCPU, `4` GiB RAM), Docker Compose ([compose.production.yml](compose.production.yml)) running Spring Boot, PostgreSQL 16, Redis 7 (`noeviction`, AOF enabled), and Caddy HTTPS ([Caddyfile](Caddyfile)). Production env file permissions verified `600 root root`.
 
-The [provisioning script](scripts/azure-vm.ps1) checks the selected student subscription and requires spending protection to be On. Verify the remaining student credit and regional pricing first. Compute, the managed disk and the public IP consume credits. This is a single-host deployment with a single failure domain.
-
-**Public validation is pending.** The local Caddy TLS rehearsal submitted 300 orders in 74.94 s and completed 300 deliveries in 80.89 s with 100 moving riders. The SQL audit found zero violations. After container recreation the database still held 300 released assignments, Redis retained a test value and the SSE smoke observed terminal EOF. These timings describe Docker Desktop with a locally trusted Caddy CA. The earlier Render configuration remains available for historical reproducibility.
+See [docs/AZURE.md](docs/AZURE.md) for deployment and operations commands. This is a single-host deployment with a single failure domain. Evaluator provisioning (`POST /api/eval/actors`) was enabled for production verification; keep it enabled only as required for evaluation and disable it afterward. Confirm effective `AI_LOG_LEVEL=INFO` on the running container before final submission.
 
 ## Local setup (Docker Compose)
 
@@ -80,7 +83,7 @@ Returns `{riders:[{id,token,capacity}],restaurants:[{id,token}],customers:[{id,t
 ## Reproducible verification & workload commands
 
 ```powershell
-# Full unit + Testcontainers integration suite (84 tests)
+# Full unit + Testcontainers integration suite (85 tests)
 .\mvnw.cmd -B -ntp clean verify
 
 # G2 200-order & official 300-order workloads (production 30 s offer / 60 s heartbeat defaults)
@@ -98,7 +101,27 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase7-bon
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase7-bonus-demo.ps1 -Smoke
 ```
 
-## Actual benchmark results
+## Production & local benchmark results
+
+### Verified Azure production results (`af8ffc9`)
+
+Single Azure Ubuntu VM (`2` vCPU, `4` GiB RAM) over public HTTPS via Caddy, `300` orders, `100` riders, `1,700` location pings, all 3 bonuses enabled (`RATE_LIMIT_DEFAULT_MAX=600`):
+
+| Metric | Azure production result |
+|---|---:|
+| Order submission / full delivery completion | `74.756 s` / `76.344 s` |
+| Effective throughput | `3.93 orders/sec` |
+| Errors / sampled PG lock waiters | `0` / `0` |
+| `READY → offer` p50 / p95 / p99 | `599 / 1223 / 2041 ms` |
+| `READY → assignment` p50 / p95 / p99 | `1374 / 2634 / 3471 ms` |
+| Terminal SSE p95 | `398 ms` |
+| Duplicate / capacity / reservation / expired-accept / unreleased / stranded | `0` across all checks |
+| Persistence after full container recreation | PostgreSQL retained `300` released assignments; Redis AOF enabled |
+| Production end-to-end smoke | Passed: Swagger `/docs` reachable, HTTPS health `UP` after restart, SSE terminal EOF confirmed, ETA `293s → 36s` on movement, AI support `RIDER_EN_ROUTE_TO_PICKUP`, live Groq tool exchange succeeded (`calls=1`) |
+
+*Production caveats*: the production benchmark did **not** kill a worker mid-run and recorded `max_active_per_rider=1` (simultaneous 2-order batching, surge preference, and worker recovery were verified separately below). Redis AOF configuration was verified (`aof_enabled`), without claiming every individual Redis record survived recreation.
+
+### Local benchmark results (Docker Desktop)
 
 All local benchmarks ran on isolated loopback Docker Compose (Windows host, 8 CPUs, 7.64 GiB Docker RAM, PostgreSQL 16, Redis 7, 30 s offer / 60 s heartbeat defaults, mid-run `docker kill` of a second dispatch worker). Full tables in [docs/PHASE_6_RESULTS.md](docs/PHASE_6_RESULTS.md) and [docs/PHASE_5_1_READINESS.md](docs/PHASE_5_1_READINESS.md).
 
@@ -132,28 +155,44 @@ All local benchmarks ran on isolated loopback Docker Compose (Windows host, 8 CP
 2. **Surge-aware dispatch** (`DISPATCH_SURGE_ENABLED`): computes local `WAITING` `READY` demand vs supply and scales multi-slot capacity preference by `capacityWeightKm * multiplier` (dispatch scoring only; pricing unchanged). Local demo confirmed multi-slot rider received first offer under surge (`demand=4, supply=2, ratio=2.0`).
 3. **Distributed API rate limiting** (`RATE_LIMIT_ENABLED`, `RATE_LIMIT_DEFAULT_MAX=600`): atomic Redis Lua fixed-window counter with `X-RateLimit-*`, `Retry-After`, HTTP `429`; invalid/forged Bearer JWT attempts throttled under the `auth` IP quota inside the `unauthorized` entry point; health/docs/eval/webhook exempt; `FORWARD_HEADERS_STRATEGY=native` behind trusted proxies.
 
-## Local requirement evidence
+## Requirement-to-evidence mapping
 
-| Area | Status | Evidence |
+| Area | Status | Evidence (production vs local) |
 |---|---|---|
-| M1 Auth, JWT, BCrypt, roles, `/docs`, gated eval actors | VERIFIED | `SecurityTest`, `FoundationTest`, `EvaluationTest` |
-| M2 State machine, idempotency, cancellations | VERIFIED | `OrderApiTest`, `TransitionPolicyTest` |
-| M3 Redis GEO, 5 s pings, 60 s offline, capacity filter | VERIFIED | `LocationApiTest`, `LocationOutageTest`, `LocationSettingsTest` |
-| M4 Async dispatch, Streams, recovery, 30 s offers, locks | VERIFIED | `DispatchApiTest` (G1), `scripts/phase6.ps1` (G2 & 300 orders) |
-| M5 Owner-only SSE, live location & ETA | VERIFIED | `TrackingApiTest`, `EtaServiceTest`, `TrackingBackpressureTest`, `X-Accel-Buffering: no` |
-| M6 Raw-body HMAC webhook, freshness, deduplication | VERIFIED | `WebhookVerifierTest`, `OrderApiTest` |
-| M7 Grounded AI support, scoped tools, Groq + fallback | VERIFIED | `GroqProviderTest`, `BoundedBodySubscriberTest`, `SupportServiceTest`, Phase 5.1 live Groq run |
-| Engineering (migrations, tests, CI, docs) | VERIFIED | 84 tests passing, `V1`–`V5` immutable, GitHub Actions, `docs/WALKTHROUGH.md` |
-| Bonus A/B/C (batching, surge, rate limiting) | VERIFIED | `BonusPolicyTest`, `DispatchBonusApiTest`, `RateLimitApiTest`, `scripts/phase7-bonus-demo.ps1`, 300-order all-bonuses run |
-| Public HTTPS deployment | PENDING | Run the HTTPS smoke on the deployed revision |
+| M1 Auth, JWT, BCrypt, roles, `/docs`, gated eval actors | VERIFIED | Local: `SecurityTest`, `FoundationTest`, `EvaluationTest`. Prod: external Swagger `/docs` HTTP 200, evaluator provisioning exercised |
+| M2 State machine, idempotency, cancellations | VERIFIED | Local: `OrderApiTest`, `TransitionPolicyTest`. Prod: 300-order lifecycle & end-to-end smoke |
+| M3 Redis GEO, 5 s pings, 60 s offline, capacity filter | VERIFIED | Local: `LocationApiTest` (11/11 × 3), `LocationOutageTest`, `LocationSettingsTest`, monotonic `ping.lua`. Prod: 1,700 pings, 0 capacity violations |
+| M4 Async dispatch, Streams, recovery, 30 s offers, locks | VERIFIED | Local: `DispatchApiTest` (G1), `scripts/phase6.ps1` (G2 & 300 orders with worker kill). Prod: 300 orders, 0 duplicates/expired/stranded |
+| M5 Owner-only SSE, live location & ETA | VERIFIED | Local: `TrackingApiTest`, `EtaServiceTest`, `TrackingBackpressureTest`. Prod: SSE terminal EOF, p95 `398 ms`, ETA `293s → 36s` |
+| M6 Raw-body HMAC webhook, freshness, deduplication | VERIFIED | Local: `WebhookVerifierTest`, `OrderApiTest`. Prod: signed webhooks across 300 orders & smoke |
+| M7 Grounded AI support, scoped tools, Groq + fallback | VERIFIED | Local: `GroqProviderTest`, `BoundedBodySubscriberTest`, `SupportServiceTest`. Prod: `RIDER_EN_ROUTE_TO_PICKUP`, live Groq exchange (`calls=1`) |
+| Engineering (migrations, tests, CI, docs) | VERIFIED | **85 tests passing**, `V1`–`V5` immutable, GitHub CI green, [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) |
+| Bonus A: Route-compatible 2-order batching | VERIFIED (local) | `BonusPolicyTest`, `DispatchBonusApiTest`, `scripts/phase7-bonus-demo.ps1` (`active=2`, far & 3rd blocked). Enabled on Azure; prod run had `max_active_per_rider=1` |
+| Bonus B: Surge-aware rider assignment | VERIFIED (local) | `BonusPolicyTest`, `DispatchBonusApiTest`, `scripts/phase7-bonus-demo.ps1` (`demand=4, supply=2`, multi-slot first). Enabled on Azure |
+| Bonus C: API rate limiting + invalid JWT throttling | VERIFIED | `RateLimitApiTest`, local & Azure 300-order runs with `RATE_LIMIT_DEFAULT_MAX=600`, single-IP Caddy proxy trust (`172.29.77.2`) |
+| Public HTTPS deployment | VERIFIED | Azure VM `https://tomato-live.indiasouthcentral.cloudapp.azure.com` (`af8ffc9`), health `UP` after restart |
+
+## Submission checklist
+
+- [x] Repository public/accessible: `https://github.com/prashantmishra45/tomato`
+- [x] Live HTTPS base URL & Swagger `/docs` verified externally
+- [x] Production `.env` file permissions `600 root root`; no secrets committed
+- [x] 85 automated tests & GitHub Actions CI green on deployed revision `af8ffc9`
+- [x] 300-order / 100-rider workload & end-to-end smoke passed in production with live Groq (`calls=1`)
+- [ ] Confirm effective `AI_LOG_LEVEL=INFO` on the running Azure app container
+- [ ] Confirm from original competition rules whether `EVAL_ENABLED=true` must remain on throughout the evaluation window (and disable afterward)
+- [ ] Confirm official submission form fields (repo URL, live URL, walkthrough availability, demo/video if required)
 
 ## Known limitations
 
 - Client-supplied mock INR totals (no authoritative menu catalog); refunds are unsupported.
-- Single-host loopback benchmarks (300 orders paced at 250 ms).
+- Single-host Azure VM (`2` vCPU, `4` GiB RAM) with a single failure domain.
+- Production 300-order run did not kill a worker mid-run and recorded `max_active_per_rider=1`; worker crash recovery, simultaneous 2-order batching, and surge preference were verified locally.
+- Redis AOF is enabled (`aof_enabled`), without claiming every individual Redis record survived container recreation.
 - ETA uses Haversine distance × road multiplier (`1.3`) ÷ assumed speed (`20 km/h`) without live traffic.
-- One earlier 300-order `-Bonuses` run hit a transient `ACCEPTED` client timeout before failure diagnostics; the re-run passed cleanly (`76.81 s`, `0` errors).
+- One earlier local 300-order `-Bonuses` run hit a transient `ACCEPTED` client timeout before failure diagnostics; subsequent local and Azure runs passed cleanly.
 - Redis outage fails closed on location/dispatch while the rate limiter fails open with a metric counter.
-- Azure ingress, public TLS, VM throughput and the deployment Groq key need live verification.
+- **No CORS configured**: a separate Phase 8 browser frontend must either be served same-origin behind Caddy or add explicit origin-restricted CORS.
+- Effective `AI_LOG_LEVEL=INFO` on the running container still needs confirmation.
 
 See [docs/PROGRESS.md](docs/PROGRESS.md), [docs/PHASE_6_RESULTS.md](docs/PHASE_6_RESULTS.md), [docs/PHASE_5_1_READINESS.md](docs/PHASE_5_1_READINESS.md), and [docs/AI_USAGE_LOG.md](docs/AI_USAGE_LOG.md) for complete evidence and history.
