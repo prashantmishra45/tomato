@@ -72,3 +72,12 @@ All opt-in via environment variables (disabled by default in `application.yml`, 
 ## Hosting and recovery checks
 
 Use the [Azure runbook](AZURE.md) to operate the Ubuntu VM (`compose.production.yml`, Caddy ingress, `internal: true` storage network, named volumes, restart policies, Redis AOF + `noeviction`). PostgreSQL retained all 300 released assignments after full container recreation in production. Separate local recovery demo (`scripts/phase7-bonus-demo.ps1`) verified recovery after complete cache loss. Confirm effective `AI_LOG_LEVEL=INFO` on the running container and follow the competition rules for `EVAL_ENABLED`.
+
+## 10. Frontend demonstration sequence (3–4 min)
+
+1. **Landing (`/`)**: Show the live `API UP` indicator (`GET /actuator/health`), role portals, and clearly labeled **historical** Azure benchmark snapshot (`af8ffc9`).
+2. **End-to-End Demo Flow (`/demo`)**: Provision isolated demo actors (`1C / 1K / 2R`) via `POST /api/eval/actors` (if enabled), send a rider GPS ping, and create a ₹500 mock order with `Idempotency-Key`. Highlight that `PAYMENT_WEBHOOK_SECRET` is never exposed in browser code — execute the copyable HMAC-signed CLI command externally.
+3. **Restaurant Portal (`/restaurant`)**: Refresh status to confirm `Payment: Verified`, accept the order, and mark `READY` (commits outbox + dispatch job atomically). Note that wrong-role navigation to `/rider` is blocked by `RoleGate`.
+4. **Rider Portal (`/rider`)**: Switch to Rider #1, toggle **Go Online (5s Pings)**, accept the dispatched offer (noting the approximate `~30s` timer since the API omits `expires_at`), and optionally enable clearly labeled GPS simulation.
+5. **Customer Portal (`/customer`)**: Show live `SSE: connected` tracking (via `fetch()` + `ReadableStream`), Leaflet map, ETA labeled as an estimate, and ask `"Where is my order right now?"` on `POST /api/support/ask` to show grounded backend facts (`RIDER_EN_ROUTE_TO_PICKUP`).
+6. **Operations (`/ops`) & Engineering (`/engineering`) & Architecture (`/architecture`)**: Contrast live session-scoped order status/movement/ops log on `/ops` against historical Azure production charts on `/engineering`, then walk through the interactive architecture explorer. Finish on Rider (`Pick Up` → `Deliver`) and show Customer receiving `SSE: terminal` (`DELIVERED`).
