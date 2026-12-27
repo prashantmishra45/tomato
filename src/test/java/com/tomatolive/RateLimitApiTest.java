@@ -112,6 +112,24 @@ class RateLimitApiTest extends ApiTestBase {
         check(ok, 200);
     }
 
+    @Test
+    void directClientsCannotResetTheAuthQuotaWithForwardedHeaders() {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            var headers = jsonHeaders();
+            headers.setBearerAuth("invalid.forged.token");
+            headers.set("X-Forwarded-For", "192.0.2." + attempt);
+            var response = http.exchange("/api/auth/me", HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+            check(response, attempt == 3 ? 429 : 401);
+        }
+    }
+
+    @Test
+    void missingCredentialsConsumeOneAuthAttemptPerRequest() {
+        get("/api/auth/me", null, 401);
+        get("/api/auth/me", null, 401);
+        get("/api/auth/me", null, 429);
+    }
+
     private HttpHeaders jsonHeaders() {
         var h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);

@@ -24,6 +24,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Logger LOG = LoggerFactory.getLogger(RateLimitFilter.class);
     private static final DefaultRedisScript<List> SCRIPT = loadScript();
 
+    private static final String AUTH_COUNTED = RateLimitFilter.class.getName() + ".authCounted";
     private final RateLimitSettings settings;
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
@@ -54,6 +55,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         String scope = resolveScope(request.getRequestURI());
         if (!checkAndWrite(request, response, scope, resolvePrincipal(request))) return;
+        if (scope.equals("auth")) request.setAttribute(AUTH_COUNTED, true);
         chain.doFilter(request, response);
     }
 
@@ -63,7 +65,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
      */
     public boolean rejectAuthFailureIfLimited(HttpServletRequest request, HttpServletResponse response)
             throws IOException {
-        if (!settings.enabled()) return false;
+        // Missing credentials on /api/auth/me already passed through the IP auth bucket.
+        if (!settings.enabled() || Boolean.TRUE.equals(request.getAttribute(AUTH_COUNTED))) return false;
         String ip = request.getRemoteAddr();
         String principal = "ip:" + (ip == null ? "unknown" : ip);
         return !checkAndWrite(request, response, "auth", principal);

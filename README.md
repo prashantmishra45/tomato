@@ -1,12 +1,57 @@
 # Tomato Live
 
-A food delivery backend for AccioJob India AI Open Round 2. The design target is 50,000 orders per day in one city. Phase 5 adds customer SSE tracking, estimated arrival times and grounded support. Phase 4 adds asynchronous dispatch, rider offers, assignment and delivery. Phase 3 adds authenticated rider pings, Redis GEO, heartbeat expiry and internal nearest-rider discovery. Phase 2 adds idempotent orders, authorized transitions, signed mock payments and a durable READY outbox. Phase 1 provides accounts, actor profiles, authentication, role checks, public health and OpenAPI, and opt-in evaluator provisioning.
+A production-oriented food delivery backend built for **AccioJob India AI Open Round 2**, designed for 50,000 orders/day in a single city.
 
-Java 21, Spring Boot 3.5, Maven Wrapper, MVC, Validation, Security OAuth2 resource server, BCrypt, Spring Data JPA, Flyway, PostgreSQL 16, Spring Data Redis, Redis 7, springdoc and Actuator. Tests use JUnit 5, Mockito and Testcontainers.
+## Problem statement
 
-## Run with Docker Compose
+Food delivery backends must keep financial state, order transitions, rider assignments, and capacity counters strictly consistent under concurrent load while serving low-latency GPS ingestion, nearest-rider dispatch, live SSE tracking, and grounded AI support. Tomato Live solves this in a clean **modular monolith** backed by PostgreSQL 16 (durable source of truth) and Redis 7 (GEO, Streams, Pub/Sub, rate limiting).
 
-From the repository root with Docker Desktop or Docker Engine and Compose v2 running, copy .env.example to .env. Keep this file private. Set DB_PASSWORD, JWT_SECRET and PAYMENT_WEBHOOK_SECRET to separate random values. For example, run `openssl rand -base64 32` three times. On Windows PowerShell this creates a local file only if it does not already exist.
+## Architecture
+
+```mermaid
+flowchart LR
+  Client --> MVC[Spring MVC + Security + Rate Limit]
+  MVC --> Auth[JWT Auth & Eval Actors]
+  MVC --> Orders[Orders & Idempotency]
+  MVC --> Webhook[HMAC Raw-Body Webhook]
+  MVC --> GPS[Rider GPS Pings]
+  MVC --> SSE[SSE Tracking]
+  MVC --> Support[AI Support + Scoped Tools]
+  Auth --> PG[(PostgreSQL 16)]
+  Orders --> PG
+  Webhook --> PG
+  Orders --> Outbox[(Outbox + Dispatch Jobs)]
+  Outbox --> Streams[(Redis 7 Streams)]
+  Streams --> Worker[Async Dispatch Workers]
+  Worker --> GEO[(Redis 7 GEO + Heartbeats)]
+  Worker --> PG
+  GPS --> GEO
+  SSE --> PubSub[(Redis 7 Pub/Sub)]
+  SSE --> PG
+  SSE --> GEO
+  Support --> Groq[Groq Tool Calling / Fallback]
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for lock ordering, Lua scripts, and transaction boundaries, and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for the 20-minute evaluation walkthrough.
+
+## Technology stack
+
+Java 21 · Spring Boot 3.5 · Maven Wrapper · Spring MVC / Security OAuth2 Resource Server (HS256 JWT) · BCrypt · Spring Data JPA · Flyway (`V1`–`V5`) · PostgreSQL 16 · Spring Data Redis · Redis 7 (GEO, Streams, Pub/Sub, Lua) · Server-Sent Events · Optional Groq tool calling (`openai/gpt-oss-20b`) · springdoc OpenAPI (`/docs`) · Actuator (`/actuator/health`) · Docker Compose / Caddy / Azure Linux VM · JUnit 5 & Testcontainers · GitHub Actions.
+
+## Live production deployment (Azure Ubuntu VM)
+
+- **Base URL**: https://tomato-live.indiasouthcentral.cloudapp.azure.com
+- **Swagger UI**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/docs
+- **OpenAPI JSON**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/v3/api-docs
+- **Health check**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/actuator/health
+- **Verified deployed revision**: `af8ffc973d6b7d0f84222a261a8bd0f74953ef04` (`feature/phase-7-deployment`, PR #4)
+- **Host**: Azure Ubuntu 24.04 VM (`2` vCPU, `4` GiB RAM), Docker Compose ([compose.production.yml](compose.production.yml)) running Spring Boot, PostgreSQL 16, Redis 7 (`noeviction`, AOF enabled), and Caddy HTTPS ([Caddyfile](Caddyfile)). Production env file permissions verified `600 root root`.
+
+See [docs/AZURE.md](docs/AZURE.md) for deployment and operations commands. This is a single-host deployment with a single failure domain. Evaluator provisioning (`POST /api/eval/actors`) was enabled for production verification; keep it enabled only as required for evaluation and disable it afterward. Confirm effective `AI_LOG_LEVEL=INFO` on the running container before final submission.
+
+## Local setup (Docker Compose)
+
+Install Docker with Compose v2, Node.js 22+ for scripts and JDK 21 for the Maven wrapper. The local defaults use PostgreSQL and Redis containers and deterministic support. For an optional development-only provider check, set a fresh process-scoped `GROQ_API_KEY` and run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase5-readiness.ps1 -LiveOnly`. This uses synthetic data and checks the provider and tool metrics inside an isolated local stack.
 
 ```powershell
 function New-TomatoSecret {
@@ -21,182 +66,133 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Open [Swagger UI](http://localhost:8080/docs), [OpenAPI JSON](http://localhost:8080/v3/api-docs) and [health](http://localhost:8080/actuator/health). Health checks PostgreSQL and Redis. Use `docker compose down` to stop, keeping the database volume. Changing DB_PASSWORD after initialization requires changing the database role password too.
+Open [Swagger UI](http://localhost:8080/docs), [OpenAPI JSON](http://localhost:8080/v3/api-docs), and [health](http://localhost:8080/actuator/health). See [.env.example](.env.example) for local variables and [compose.production.yml](compose.production.yml) for Azure settings.
 
-## Run the JVM directly
+## Authentication & evaluator instructions
 
-Install JDK 21 and set JAVA_HOME. For local dependencies use `docker compose up -d postgres redis`. Export configuration to the JVM process. Compose reads .env automatically, Spring Boot does not. For the simple generated file above in PowerShell use
-
-```powershell
-Get-Content .env | Where-Object { $_ -match '^[A-Z_]+=.+' } | ForEach-Object {
-    $name, $value = $_ -split '=', 2
-    Set-Item "Env:$name" $value
-}
-.\mvnw.cmd spring-boot:run
-```
-
-On Unix use `./mvnw spring-boot:run`. A hosted deployment can run the image directly with external services.
-
-| Environment | Meaning |
-|---|---|
-| DB_URL, DB_USER, DB_PASSWORD | JDBC PostgreSQL URL (default jdbc:postgresql://localhost:5432/tomato), user (tomato), required password |
-| RIDER_OFFLINE_TIMEOUT_SECONDS | Default 60, range 1–3600. Offline at the cutoff |
-| RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS | Default 15, range 1–3600. Up to 256 stale riders per run per instance |
-| DISPATCH_SEARCH_RADIUS_KM | Default 5, range 0.001–100. Project assumption for internal searches |
-| REDIS_URL | Defaults to redis://localhost:6379. Use rediss:// for TLS |
-| PORT | HTTP port defaults to 8080. Compose maps 8080 |
-| JWT_SECRET | Required Base64 of at least 32 cryptographically random bytes for HS256 |
-| JWT_TTL | ISO duration, default PT2H |
-| ADMIN_EMAIL, ADMIN_PASSWORD | Optional pair, applied on startup. Creates a missing admin only. Refuses to promote an existing non-admin. Does not rotate an existing password. Remove both after provisioning and restart |
-| APP_BIND_ADDRESS | Compose host binding defaults to 127.0.0.1 to keep local evaluation private |
-| PAYMENT_WEBHOOK_SECRET | Literal UTF-8 signing key. Missing or blank disables verification with HTTP 503. Use the provider-supplied value only in the evaluation environment |
-| PAYMENT_WEBHOOK_TOLERANCE_SECONDS | Maximum clock difference in either direction, default 300 seconds |
-| EVAL_MAX_ACTORS | Aggregate limit per request, default 1500 to preserve 500 per role. Lower on shared hosts |
-| EVAL_ENABLED | Defaults to false. Set true only on isolated evaluation deployments |
-
-Compose uses internal service URLs and the tomato database user. Use TLS and private service networks in production. Bearer tokens expire without refresh or immediate revocation. Rotating the signing key invalidates all outstanding tokens.
-
-Flyway applies V1–V5 in src/main/resources/db/migration on startup. V1 defines accounts, V2 orders and history, V3 payment records and provider events, V4 the outbox and V5 dispatch jobs, offers and assignments. Hibernate validates mapped entities. Add new versioned migrations for future changes.
-
-## Try the API
-
-Bash examples use a local test account. Use unique credentials on any shared deployment.
+- **Register / login**: `POST /api/auth/register` (`201`, public roles `CUSTOMER`, `RIDER` with `capacity`, `RESTAURANT` with `lat`/`lng`) and `POST /api/auth/login` (`200`). Pass `Authorization: Bearer <token>`.
+- **Evaluator provisioning** (`EVAL_ENABLED=true`):
 
 ```bash
-base=http://localhost:8080
-curl -sS "$base/api/auth/register" -H 'Content-Type: application/json' \
-  -d '{"email":"demo@example.org","password":"local-example-only","role":"CUSTOMER"}'
-curl -sS "$base/api/auth/login" -H 'Content-Type: application/json' \
-  -d '{"email":"demo@example.org","password":"local-example-only"}'
-# Set TOKEN to the returned token
-curl -sS "$base/api/auth/me" -H "Authorization: Bearer $TOKEN"
-```
-
-Registration requires 10–72 characters within 72 UTF-8 bytes. Use RIDER with capacity or RESTAURANT with lat and lng for other public roles. Only admins may call GET /api/admin/me.
-
-After enabling EVAL_ENABLED and recreating the app with `docker compose up -d app`, provision a batch without authentication.
-
-```bash
-curl -sS "$base/api/eval/actors" -H 'Content-Type: application/json' \
+curl -sS "$BASE_URL/api/eval/actors" -H 'Content-Type: application/json' \
   -d '{"riders":100,"restaurants":5,"customers":20,"near":{"lat":23.3441,"lng":85.3096},"rider_capacity":2}'
 ```
 
-**Anyone with network access can create persistent actors and obtain their tokens while enabled.** Restrict network access, use a disposable database and separate signing key, and turn the flag off after evaluation. Existing tokens remain valid until expiry or key rotation. Actors have no password login. Seed coordinates within 0.005 degrees on each axis do not make riders online. Send authenticated pings about every five seconds. Eligibility expires after 60 seconds of silence by default.
+Returns `{riders:[{id,token,capacity}],restaurants:[{id,token}],customers:[{id,token}]}`. Seed coordinates do not establish online presence — send authenticated pings to `POST /api/riders/{id}/location` every ~5 s. See [docs/API_CONTRACT.md](docs/API_CONTRACT.md) for all payloads, status codes, and webhook signing rules (`X-Signature: t=UNIX_SECONDS,v1=HMAC_SHA256(t + "." + raw_body)`).
 
-## Phase 2 local demonstration
-
-Use the generated .env file above. If upgrading, add a separate PAYMENT_WEBHOOK_SECRET and export it to this shell. Run from the project root in PowerShell with local Docker. The script creates persistent test actors and one paid READY order. Use an isolated development database.
+## Reproducible verification & workload commands
 
 ```powershell
-Get-Content .env | Where-Object { $_ -match '^PAYMENT_WEBHOOK_SECRET=.+' } | ForEach-Object {
-    $env:PAYMENT_WEBHOOK_SECRET = ($_ -split '=', 2)[1]
-}
-$env:EVAL_ENABLED='true'
-docker compose up --build --wait --wait-timeout 180
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase2-smoke.ps1
-$env:EVAL_ENABLED='false'
-docker compose up -d app
+# Full unit + Testcontainers integration suite (85 tests)
+.\mvnw.cmd -B -ntp clean verify
+
+# G2 200-order & official 300-order workloads (production 30 s offer / 60 s heartbeat defaults)
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1 -Orders 200
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1 -Orders 300
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6.ps1 -Orders 300 -Bonuses
+
+# Dense pickup benchmark (200 riders across offline, full, pre-offered, available rings)
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase6-dense.ps1
+
+# Local demonstration of batching, surge-aware assignment, and rate-limit headers
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase7-bonus-demo.ps1
+
+# Same smoke client with explicit loopback HTTP allowance, in fresh Compose
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/phase7-bonus-demo.ps1 -Smoke
 ```
 
-The script checks creation and retry, rejection before payment, a raw signed webhook without JWT, replay rejection, restaurant acceptance, READY, an owner read and exactly one ORDER_READY row via psql. Set `$env:DISPATCH_ENABLED='false'` for the Phase 2 and 3 demonstrations because those legacy scripts assert the row is still unpublished. See [the API contract](docs/API_CONTRACT.md) for JSON, authorization and cancellation rules.
+## Production & local benchmark results
 
-INR totals are mock client prices. Production pricing needs an authoritative menu. Successful payments on cancelled orders stay recorded. Refunds are unsupported. READY publishes asynchronously. Pickup and delivery require an accepted assignment.
+### Verified Azure production results (`af8ffc9`)
 
-## Phase 3 local demonstration
+Single Azure Ubuntu VM (`2` vCPU, `4` GiB RAM) over public HTTPS via Caddy, `300` orders, `100` riders, `1,700` location pings, all 3 bonuses enabled (`RATE_LIMIT_DEFAULT_MAX=600`):
 
-Start with the isolated Compose setup above and export PAYMENT_WEBHOOK_SECRET into the same PowerShell session used to run the script. Set EVAL_ENABLED only on this isolated stack. The script modifies only its own generated riders and runs the Phase 2 demonstration afterward. Use the default heartbeat and cleanup settings or a shorter cleanup interval.
-
-```powershell
-$env:EVAL_ENABLED='true'
-$env:RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS='3'
-docker compose up --build --wait --wait-timeout 180
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase3-smoke.ps1
-$env:EVAL_ENABLED='false'
-Remove-Item Env:RIDER_LOCATION_CLEANUP_INTERVAL_SECONDS
-docker compose up -d app
-```
-
-The script creates three riders, sends two rounds of pings, checks GEO positions and heartbeat scores, ages a test heartbeat, checks the Redis freshness rule, waits for scheduled removal and sends a return ping. LocationApiTest separately tests internal discovery before cleanup. No location read route is public.
-
-For individual updates use the generated rider ID and its own token.
-
-```bash
-curl -sS "$base/api/riders/$RIDER_ID/location" -H "Authorization: Bearer $RIDER_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"lat":23.3441,"lng":85.3096}'
-```
-
-Coordinates must be JSON numbers within ±85.05112878 latitude and ±180 longitude. The service looks up the rider in PostgreSQL and writes only to Redis. See [architecture](ARCHITECTURE.md) for the two Redis keys, Lua scripts and candidate filtering. A candidate has no reservation.
-
-## Phase 4 local demonstration
-
-Use an isolated Compose project with the local payment secret exported. The shorter offer timeout below is for the smoke test. The service default is 30 seconds.
-
-```powershell
-$env:EVAL_ENABLED='true'
-$env:DISPATCH_OFFER_TIMEOUT_SECONDS='8'
-docker compose up --build --wait --wait-timeout 180
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase4-smoke.ps1
-```
-
-The demonstration provisions three riders and two restaurants, submits GPS pings and signed payments, and checks nearest selection, expiry, reassignment and delivery. Three paid orders subsequently enter READY concurrently. The script verifies that all five delivered orders have distinct assignments and zero occupied slots afterward.
-
-| Dispatch setting | Default |
+| Metric | Azure production result |
 |---|---:|
-| DISPATCH_ENABLED | true |
-| DISPATCH_OFFER_TIMEOUT_SECONDS | 30 |
-| DISPATCH_WORKER_CONCURRENCY | 2 |
-| DISPATCH_OUTBOX_BATCH_SIZE | 16 |
-| DISPATCH_POLL_MILLIS | 500 |
-| DISPATCH_RETRY_BACKOFF_SECONDS | 5 |
-| DISPATCH_EXPIRY_CHECK_INTERVAL_SECONDS | 1 |
-| DISPATCH_PENDING_RECOVERY_SECONDS | 60 |
+| Order submission / full delivery completion | `74.756 s` / `76.344 s` |
+| Effective throughput | `3.93 orders/sec` |
+| Errors / sampled PG lock waiters | `0` / `0` |
+| `READY → offer` p50 / p95 / p99 | `599 / 1223 / 2041 ms` |
+| `READY → assignment` p50 / p95 / p99 | `1374 / 2634 / 3471 ms` |
+| Terminal SSE p95 | `398 ms` |
+| Duplicate / capacity / reservation / expired-accept / unreleased / stranded | `0` across all checks |
+| Persistence after full container recreation | PostgreSQL retained `300` released assignments; Redis AOF enabled |
+| Production end-to-end smoke | Passed: Swagger `/docs` reachable, HTTPS health `UP` after restart, SSE terminal EOF confirmed, ETA `293s → 36s` on movement, AI support `RIDER_EN_ROUTE_TO_PICKUP`, live Groq tool exchange succeeded (`calls=1`) |
 
-DISPATCH_ENABLED gates the background loops. All instances sharing the database and Redis should use compatible settings. Dispatch requires Redis 7 with Streams, Lua, XAUTOCLAIM and GEO access. Keep memory headroom and use no eviction. Poll and reclaim intervals affect recovery latency. Counters and timers under tomato.dispatch cover retries, capacity rejections, offer lifecycle, message failures and acceptance latency through the application's meter registry. Sensitive actuator endpoints remain private.
+*Production caveats*: the production benchmark did **not** kill a worker mid-run and recorded `max_active_per_rider=1` (simultaneous 2-order batching, surge preference, and worker recovery were verified separately below). Redis AOF configuration was verified (`aof_enabled`), without claiming every individual Redis record survived recreation.
 
-## Phase 5 local demonstration
+### Local benchmark results (Docker Desktop)
 
-Use an isolated Compose stack with EVAL_ENABLED=true and PAYMENT_WEBHOOK_SECRET exported. The default support mode is FALLBACK and needs no external key.
+All local benchmarks ran on isolated loopback Docker Compose (Windows host, 8 CPUs, 7.64 GiB Docker RAM, PostgreSQL 16, Redis 7, 30 s offer / 60 s heartbeat defaults, mid-run `docker kill` of a second dispatch worker). Full tables in [docs/PHASE_6_RESULTS.md](docs/PHASE_6_RESULTS.md) and [docs/PHASE_5_1_READINESS.md](docs/PHASE_5_1_READINESS.md).
 
-```powershell
-docker compose up --build --wait --wait-timeout 180
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase5-smoke.ps1
-```
+| Workload | Submit / Complete | Throughput | Errors / Sampled lock waiters | `READY → offer` p50 / p95 / p99 | `READY → assign` p50 / p95 / p99 | Invariant violations |
+|---|---:|---:|---:|---:|---:|---:|
+| G2: 200 orders / 100 riders | `49.79 / 51.52 s` | `3.88/s` | `0 / 0` | `610.7 / 1538.0 / 2164.0 ms` | `1544.2 / 3918.4 / 4717.0 ms` | `0` |
+| 300 orders / 100 riders (defaults) | `74.77 / 76.53 s` | `3.92/s` | `0 / 0` | `611.1 / 1619.2 / 4121.4 ms` | `1403.1 / 2987.7 / 5492.5 ms` | `0` |
+| 300 orders / 100 riders (all bonuses) | `74.77 / 76.81 s` | `3.91/s` | `0 / 0` | `620.1 / 1622.9 / 3068.6 ms` | `1572.9 / 3808.0 / 5554.3 ms` | `0` |
 
-Use the customer's bearer JWT for tracking and support. For the precise SSE and JSON contracts see [API contract](docs/API_CONTRACT.md). With curl, use `-N` for streaming and send the Authorization header. Reconnect after a stream closes with a valid token to get a fresh snapshot.
+**Dense-pickup optimization (200 riders, 25 concurrent READY orders):**
 
-| Setting | Default and purpose |
-|---|---|
-| TRACKING_ENABLED | true. Enables SSE and the Pub/Sub subscriber |
-| SSE_TIMEOUT_SECONDS | 900. Also bounded by JWT expiration |
-| SSE_HEARTBEAT_SECONDS | 10. Keep-alive comment interval |
-| SSE_MAX_CONNECTIONS / SSE_MAX_CONNECTIONS_PER_CUSTOMER | 256 / 4 per application instance. Global range is 1–512 |
-| TRACKING_RECONCILE_INTERVAL_SECONDS | 5. Authoritative refresh even if notifications are missed |
-| ETA_AVERAGE_SPEED_KMH | 20 |
-| ETA_ROAD_DISTANCE_MULTIPLIER | 1.3 |
-| ETA_PICKUP_BUFFER_SECONDS | 120 before pickup |
-| SUPPORT_PREPARATION_MINUTES / SUPPORT_DISPATCH_MINUTES / SUPPORT_DELIVERY_MINUTES | 30 / 15 / 45 for overdue stage flags |
-| AI_PROVIDER | FALLBACK. Set GROQ to opt in |
-| GROQ_API_KEY | Blank by default. Set through private environment configuration |
-| GROQ_MODEL | openai/gpt-oss-20b, configurable by account availability |
-| AI_TIMEOUT_SECONDS | 6 for the entire exchange |
-| AI_MAX_TOOL_CALLS / AI_MAX_RESPONSE_TOKENS | 4 / 512 |
+| Metric | Before | After | Change |
+|---|---:|---:|---:|
+| Burst to all 25 offered | `10,168.97 ms` | `2,921.23 ms` | **3.48× faster** |
+| `READY → offer` p50 / p95 / p99 | `4451.6 / 9042.0 / 9544.2 ms` | `1076.8 / 1383.4 / 1427.7 ms` | **4.13× / 6.54× / 6.69× faster** |
+| PostgreSQL commits / Redis commands | `2,010 / 6,714` | `313 / 499` | **6.42× / 13.45× fewer** |
 
-When using Groq, the customer question and limited operational tool facts are sent to Groq. Exact rider positions and customer identifiers are omitted from backend tool outputs. Hosted support can choose which part of the grounded answer to emphasize. The default deterministic provider offers the same backend facts without an outbound call. ETA is an estimate based on geometry and configured assumptions, without traffic data.
+**Historical Phase 5.1 development measurements**: Rider ping p50/p95 `28.16 / 42.73 ms`, READY p50/p95 `35.83 / 50.19 ms`, rider movement to SSE p50/p95 `35.27 / 60.17 ms`, live Groq (`openai/gpt-oss-20b`) provider exchange `1746.81 ms` (full request `1823.63 ms`).
 
-Run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\phase5-readiness.ps1` from the repository root with Docker and Node 22+ for the Phase 5.1 loopback benchmark. It runs the Phase 5 smoke, starts enabled and disabled writers against shared stores, exposes metrics only in the disposable stack and cleans it up. See [Phase 5.1 readiness results](docs/PHASE_5_1_READINESS.md).
+## Concurrency guarantees, failure recovery & AI tool calling
 
-## Deployment readiness
+- **Strict lock order**: `orders` → `riders` → `dispatch_offers` → `assignments`; relays lock only one outbox/job row and never take business locks.
+- **Durable idempotency & webhooks**: `READ COMMITTED` winner check on `(customer_id, idempotency_key)`; HMAC-SHA256 raw-body verification before JSON parsing; atomic `webhook_events` claim; payment & cancellation commute.
+- **At-least-once recovery**: `ORDER_READY` outbox + `dispatch_jobs` commit with `READY`; Redis Streams consumer group with `XAUTOCLAIM` recovery (60 s) and periodic SQL re-enqueueing cover worker crashes and lost stream entries.
+- **Bounded SSE**: `X-Accel-Buffering: no`, `Cache-Control: no-store`, Redis Pub/Sub invalidations after commit, 5 s authoritative reconciliation, connection caps (256 per instance / 4 per customer), on-demand delivery pool isolating slow clients.
+- **Grounded AI support**: Owner authorization before & after provider calls; allowlisted empty-arg tools (`get_order_status`, `get_order_tracking`, `get_delivery_eta`, `get_delay_reason`); 64 KiB body cap, 4 concurrent calls, 512 tokens; deterministic template rendering and automatic `FallbackProvider` on error.
 
-The multi-stage Dockerfile produces a non-root Java 21 image. The app and its health check use PORT. Compose is the local setup with fixed internal URLs and port 8080. For a standalone host supply external PostgreSQL JDBC and Redis URLs, database credentials and distinct secrets. Ensure the database role can apply migrations and Redis supports GEOSEARCH, ZMSCORE, TIME and Lua with the required read and write permissions. Health depends on both services. Swagger and health are public. Disable evaluation outside isolated test deployments.
+## Bonus features (all opt-in, enabled in `compose.production.yml`)
 
-Before a public launch, provision TLS, private backing services, secret rotation, PostgreSQL backups and Redis memory monitoring. Confirm clock synchronization, service connectivity, proxy behavior and peak latency on the target host. No external deployment or managed-service compatibility test has been performed.
+1. **Route-compatible two-order batching** (`DISPATCH_BATCHING_ENABLED`): checks pickup/drop-off/detour bounds against active assignments **and** unexpired pending reservations under locks; strict 2-order ceiling even when `capacity > 2`. Local demo confirmed `active_assignments=2`, incompatible order rejected (`0`), 3rd order blocked (`0`).
+2. **Surge-aware dispatch** (`DISPATCH_SURGE_ENABLED`): computes local `WAITING` `READY` demand vs supply and scales multi-slot capacity preference by `capacityWeightKm * multiplier` (dispatch scoring only; pricing unchanged). Local demo confirmed multi-slot rider received first offer under surge (`demand=4, supply=2, ratio=2.0`).
+3. **Distributed API rate limiting** (`RATE_LIMIT_ENABLED`, `RATE_LIMIT_DEFAULT_MAX=600`): atomic Redis Lua fixed-window counter with `X-RateLimit-*`, `Retry-After`, HTTP `429`; invalid/forged Bearer JWT attempts throttled under the `auth` IP quota inside the `unauthorized` entry point; health/docs/eval/webhook exempt; `FORWARD_HEADERS_STRATEGY=native` behind trusted proxies.
 
-## Verify and track scope
+## Requirement-to-evidence mapping
 
-GitHub Actions uses Java 21, the Maven Wrapper and Docker-backed Testcontainers on pull requests and pushes to main.
+| Area | Status | Evidence (production vs local) |
+|---|---|---|
+| M1 Auth, JWT, BCrypt, roles, `/docs`, gated eval actors | VERIFIED | Local: `SecurityTest`, `FoundationTest`, `EvaluationTest`. Prod: external Swagger `/docs` HTTP 200, evaluator provisioning exercised |
+| M2 State machine, idempotency, cancellations | VERIFIED | Local: `OrderApiTest`, `TransitionPolicyTest`. Prod: 300-order lifecycle & end-to-end smoke |
+| M3 Redis GEO, 5 s pings, 60 s offline, capacity filter | VERIFIED | Local: `LocationApiTest` (11/11 × 3), `LocationOutageTest`, `LocationSettingsTest`, monotonic `ping.lua`. Prod: 1,700 pings, 0 capacity violations |
+| M4 Async dispatch, Streams, recovery, 30 s offers, locks | VERIFIED | Local: `DispatchApiTest` (G1), `scripts/phase6.ps1` (G2 & 300 orders with worker kill). Prod: 300 orders, 0 duplicates/expired/stranded |
+| M5 Owner-only SSE, live location & ETA | VERIFIED | Local: `TrackingApiTest`, `EtaServiceTest`, `TrackingBackpressureTest`. Prod: SSE terminal EOF, p95 `398 ms`, ETA `293s → 36s` |
+| M6 Raw-body HMAC webhook, freshness, deduplication | VERIFIED | Local: `WebhookVerifierTest`, `OrderApiTest`. Prod: signed webhooks across 300 orders & smoke |
+| M7 Grounded AI support, scoped tools, Groq + fallback | VERIFIED | Local: `GroqProviderTest`, `BoundedBodySubscriberTest`, `SupportServiceTest`. Prod: `RIDER_EN_ROUTE_TO_PICKUP`, live Groq exchange (`calls=1`) |
+| Engineering (migrations, tests, CI, docs) | VERIFIED | **85 tests passing**, `V1`–`V5` immutable, GitHub CI green, [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) |
+| Bonus A: Route-compatible 2-order batching | VERIFIED (local) | `BonusPolicyTest`, `DispatchBonusApiTest`, `scripts/phase7-bonus-demo.ps1` (`active=2`, far & 3rd blocked). Enabled on Azure; prod run had `max_active_per_rider=1` |
+| Bonus B: Surge-aware rider assignment | VERIFIED (local) | `BonusPolicyTest`, `DispatchBonusApiTest`, `scripts/phase7-bonus-demo.ps1` (`demand=4, supply=2`, multi-slot first). Enabled on Azure |
+| Bonus C: API rate limiting + invalid JWT throttling | VERIFIED | `RateLimitApiTest`, local & Azure 300-order runs with `RATE_LIMIT_DEFAULT_MAX=600`, single-IP Caddy proxy trust (`172.29.77.2`) |
+| Public HTTPS deployment | VERIFIED | Azure VM `https://tomato-live.indiasouthcentral.cloudapp.azure.com` (`af8ffc9`), health `UP` after restart |
 
-Run `./mvnw clean verify` (Windows `.\mvnw.cmd clean verify`) with Docker running. Testcontainers starts disposable databases. For isolated security unit tests use `./mvnw -Dtest=SecurityTest test`.
+## Submission checklist
 
-Phase 3 clean verification passed 45 tests (32 preserved, 13 new, zero skipped). The final local 10-thread burst completed 200 pings for 100 riders in 2.461 seconds. The Compose demonstration checked movement, cleanup, return and the full Phase 2 workflow. See [verification details](docs/AI_USAGE_LOG.md).
+- [x] Repository public/accessible: `https://github.com/prashantmishra45/tomato`
+- [x] Live HTTPS base URL & Swagger `/docs` verified externally
+- [x] Production `.env` file permissions `600 root root`; no secrets committed
+- [x] 85 automated tests & GitHub Actions CI green on deployed revision `af8ffc9`
+- [x] 300-order / 100-rider workload & end-to-end smoke passed in production with live Groq (`calls=1`)
+- [ ] Confirm effective `AI_LOG_LEVEL=INFO` on the running Azure app container
+- [ ] Confirm from original competition rules whether `EVAL_ENABLED=true` must remain on throughout the evaluation window (and disable afterward)
+- [ ] Confirm official submission form fields (repo URL, live URL, walkthrough availability, demo/video if required)
 
-Tracking and support are available. Hosted Groq is optional. The official concurrency scenario and production deployment remain pending. See [progress](docs/PROGRESS.md), [wire contracts](docs/API_CONTRACT.md), [architecture](ARCHITECTURE.md), [requirements](docs/REQUIREMENTS.md), [roadmap](docs/IMPLEMENTATION_PLAN.md) and [AI log](docs/AI_USAGE_LOG.md).
+## Known limitations
+
+- Client-supplied mock INR totals (no authoritative menu catalog); refunds are unsupported.
+- Single-host Azure VM (`2` vCPU, `4` GiB RAM) with a single failure domain.
+- Production 300-order run did not kill a worker mid-run and recorded `max_active_per_rider=1`; worker crash recovery, simultaneous 2-order batching, and surge preference were verified locally.
+- Redis AOF is enabled (`aof_enabled`), without claiming every individual Redis record survived container recreation.
+- ETA uses Haversine distance × road multiplier (`1.3`) ÷ assumed speed (`20 km/h`) without live traffic.
+- One earlier local 300-order `-Bonuses` run hit a transient `ACCEPTED` client timeout before failure diagnostics; subsequent local and Azure runs passed cleanly.
+- Redis outage fails closed on location/dispatch while the rate limiter fails open with a metric counter.
+- **No CORS configured**: a separate Phase 8 browser frontend must either be served same-origin behind Caddy or add explicit origin-restricted CORS.
+- Effective `AI_LOG_LEVEL=INFO` on the running container still needs confirmation.
+
+See [docs/PROGRESS.md](docs/PROGRESS.md), [docs/PHASE_6_RESULTS.md](docs/PHASE_6_RESULTS.md), [docs/PHASE_5_1_READINESS.md](docs/PHASE_5_1_READINESS.md), and [docs/AI_USAGE_LOG.md](docs/AI_USAGE_LOG.md) for complete evidence and history.

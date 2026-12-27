@@ -1,0 +1,117 @@
+services:
+  - type: keyvalue
+    name: tomato-live-redis
+    plan: free
+    persistenceMode: "off"
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /actuator/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xms64m -Xmx224m -Xss512k -XX:+UseSerialGC -XX:ActiveProcessorCount=2"
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
+        value: "5"
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUMIDLE
+        value: "0"
+      - key: SPRING_DATASOURCE_HIKARI_IDLETIMEOUT
+        value: "60000"
+      - key: SERVER_TOMCAT_THREADS_MAX
+        value: "32"
+      - key: SERVER_TOMCAT_THREADS_MINSPARE
+        value: "2"
+      # Direct Neon endpoint. The hostname and database exclude credentials.
+      - key: DB_HOST
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: SPRING_PROFILES_ACTIVE
+        value: neon
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-live-redis
+          property: connectionString
+      # Paste a Base64-encoded 32+ byte random secret (e.g. openssl rand -base64 32).
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_TTL
+        value: "PT2H"
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMENT_WEBHOOK_TOLERANCE_SECONDS
+        value: "300"
+      - key: FORWARD_HEADERS_STRATEGY
+        value: "native"
+      - key: DISPATCH_ENABLED
+        value: "true"
+      - key: DISPATCH_OFFER_TIMEOUT_SECONDS
+        value: "30"
+      - key: DISPATCH_POLL_MILLIS
+        value: "1000"
+      - key: DISPATCH_EXPIRY_CHECK_INTERVAL_SECONDS
+        value: "2"
+      - key: DISPATCH_WORKER_CONCURRENCY
+        value: "2"
+      - key: DISPATCH_BATCHING_ENABLED
+        value: "true"
+      - key: DISPATCH_BATCH_MAX_PICKUP_KM
+        value: "1.0"
+      - key: DISPATCH_BATCH_MAX_DROPOFF_KM
+        value: "2.0"
+      - key: DISPATCH_BATCH_MAX_DETOUR_KM
+        value: "2.5"
+      - key: DISPATCH_SURGE_ENABLED
+        value: "true"
+      - key: DISPATCH_SURGE_RATIO_THRESHOLD
+        value: "1.5"
+      - key: DISPATCH_SURGE_MAX_MULTIPLIER
+        value: "2.0"
+      - key: DISPATCH_SURGE_CAPACITY_WEIGHT_KM
+        value: "0.75"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: RATE_LIMIT_DEFAULT_MAX
+        value: "600"
+      - key: RATE_LIMIT_AUTH_MAX
+        value: "30"
+      - key: RATE_LIMIT_SUPPORT_MAX
+        value: "20"
+      - key: RATE_LIMIT_PING_MAX
+        value: "60"
+      - key: TRACKING_ENABLED
+        value: "true"
+      - key: SSE_TIMEOUT_SECONDS
+        value: "900"
+      - key: SSE_HEARTBEAT_SECONDS
+        value: "10"
+      - key: SSE_MAX_CONNECTIONS
+        value: "64"
+      - key: SSE_MAX_CONNECTIONS_PER_CUSTOMER
+        value: "4"
+      - key: AI_PROVIDER
+        value: GROQ
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: "openai/gpt-oss-20b"
+      # Set explicitly for a time-limited evaluation, then disable in the dashboard.
+      - key: EVAL_ENABLED
+        sync: false
+      - key: EVAL_MAX_ACTORS
+        value: "1500"

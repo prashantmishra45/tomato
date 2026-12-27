@@ -3,6 +3,8 @@ package com.tomatolive.ai;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.*;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -10,6 +12,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 final class GroqProvider implements AiProvider {
+    private static final Logger LOG = LoggerFactory.getLogger(GroqProvider.class);
     private static final List<String> TOOL_NAMES = List.of("get_order_status", "get_order_tracking",
             "get_delivery_eta", "get_delay_reason");
     private static final List<Map<String, ?>> DEFINITIONS = TOOL_NAMES.stream()
@@ -76,7 +79,9 @@ final class GroqProvider implements AiProvider {
             JsonNode requested = message.path("tool_calls");
             if (requested.isMissingNode() || requested.isNull() || (requested.isArray() && requested.isEmpty())) {
                 if (count == 0 || !message.path("content").isTextual()) throw new IllegalArgumentException();
-                return new Selection(focus(message.path("content").asText()), Mode.GROQ);
+                var selection = new Selection(focus(message.path("content").asText()), Mode.GROQ);
+                LOG.debug("Groq tool exchange succeeded, calls={}", count);
+                return selection;
             }
             if (round != 0 || !requested.isArray() || count + requested.size() > settings.maxToolCalls()) throw new IllegalArgumentException();
             messages.add(Map.of("role", "assistant", "tool_calls", requested));

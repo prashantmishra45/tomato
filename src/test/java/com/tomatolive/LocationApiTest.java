@@ -138,6 +138,29 @@ class LocationApiTest extends ApiTestBase {
     }
 
     @Test
+    void pingIsMonotonicAcrossSmallBackwardClockStepAndRecoversFromFarFutureScore() {
+        var actor = actors(1).at("/riders/0");
+        UUID id = id(actor);
+        var first = Instant.parse(ping(actor, POINT).get("last_seen").asText());
+
+        // Simulate a small backward wall-clock jump (500 ms ahead in BEAT).
+        var slightlyAhead = first.plusMillis(500);
+        store.opsForZSet().add(BEAT, id.toString(), slightlyAhead.toEpochMilli());
+        var clamped = ping(actor, "{\"lat\":24.0,\"lng\":85.3096}");
+        assertThat(Instant.parse(clamped.get("last_seen").asText())).isEqualTo(slightlyAhead);
+        assertThat(store.opsForZSet().score(BEAT, id.toString())).isEqualTo((double) slightlyAhead.toEpochMilli());
+        assertThat(store.opsForGeo().position(GEO, id.toString()).getFirst().getY()).isCloseTo(24.0, within(0.00001));
+
+        // A far-future corrupt score (> 5 s ahead) must NOT stick permanently.
+        var farFuture = first.plusSeconds(60);
+        store.opsForZSet().add(BEAT, id.toString(), farFuture.toEpochMilli());
+        var recovered = ping(actor, "{\"lat\":25.0,\"lng\":85.3096}");
+        var recoveredSeen = Instant.parse(recovered.get("last_seen").asText());
+        assertThat(recoveredSeen).isBefore(farFuture);
+        assertThat(recoveredSeen).isAfterOrEqualTo(first);
+    }
+
+    @Test
     void concurrentRefreshAndCleanersKeepLastCompletePing() throws Exception {
         var actor = actors(1).at("/riders/0");
         UUID id = id(actor);
