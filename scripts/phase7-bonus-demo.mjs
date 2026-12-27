@@ -6,15 +6,17 @@ import { promisify } from 'node:util';
 import { createHmac, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const base = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
-const docker = async (...args) => (await promisify(execFile)('docker', args)).stdout.trim();
+// Recovery stops services, so only run on the disposable project from the PowerShell wrapper.
+assert.match(process.env.COMPOSE_PROJECT_NAME ?? '', /^tomato-bonus-demo-[0-9a-f]{8}$/);
+const base = 'http://127.0.0.1:8080';
+const docker = async (...args) => (await promisify(execFile)('docker', args, { timeout: 180000 })).stdout.trim();
 const sql = query => docker('compose', 'exec', '-T', 'postgres', 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-U', 'tomato', '-c', query);
 
 async function req(method, path, actor, body, extra = {}) {
     const headers = { 'Content-Type': 'application/json', ...extra };
     if (actor) headers.Authorization = 'Bearer ' + actor.token;
     const res = await fetch(base + path, {
-        method, headers,
+        method, headers, redirect: 'error',
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(15000)
     });
@@ -53,8 +55,17 @@ assert.equal(pingRes.status, 200);
 assert.equal(pingRes.headers.get('x-ratelimit-limit'), '60');
 
 const o1 = await placeAndReady(batchActors.customers[0], kBatch, kLat + 0.005, kLng + 0.005);
-const o2 = await placeAndReady(batchActors.customers[1], kBatch, kLat + 0.006, kLng + 0.006);
-const oFar = await placeAndReady(batchActors.customers[0], kBatch, kLat + 0.06, kLng + 0.06);
+
+
+async function waitForRetry(order) {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+        const retry = await sql(`select last_failure from dispatch_jobs where order_id='${order}'`);
+        if (retry === 'AWAITING_RIDER') return;
+        await sleep(250);
+    }
+    throw Error('Expected dispatch to process and defer order');
+}
 
 const acceptFor = async (rider, orderId) => {
     const deadline = Date.now() + 15000;
@@ -74,17 +85,20 @@ const acceptFor = async (rider, orderId) => {
 };
 
 await acceptFor(rBatch, o1);
+const oFar = await placeAndReady(batchActors.customers[0], kBatch, kLat + 0.06, kLng + 0.06);
+// Prove rejection with a free slot, before testing the two-order ceiling.
+await waitForRetry(oFar);
+const o2 = await placeAndReady(batchActors.customers[1], kBatch, kLat + 0.006, kLng + 0.006);
 await acceptFor(rBatch, o2);
 const activeAfterBatch = Number(await sql(`select active_assignments from riders where id='${rBatch.id}'`));
 assert.equal(activeAfterBatch, 2, 'Rider must hold 2 simultaneous batched assignments');
 
-await sleep(2000);
 const farOfferCount = Number(await sql(`select count(*) from dispatch_offers where order_id='${oFar}' and rider_id='${rBatch.id}'`));
 assert.equal(farOfferCount, 0, 'Incompatible cross-town order must NOT be offered');
 
 // Compatible 3rd order must be blocked by the strict two-order ceiling despite capacity=3.
 const o3 = await placeAndReady(batchActors.customers[1], kBatch, kLat + 0.0055, kLng + 0.0055);
-await sleep(2000);
+await waitForRetry(o3);
 const thirdOfferCount = Number(await sql(`select count(*) from dispatch_offers where order_id='${o3}' and rider_id='${rBatch.id}'`));
 assert.equal(thirdOfferCount, 0, 'Third order must be blocked by the 2-order batch ceiling');
 
@@ -113,9 +127,11 @@ const sOrders = [];
 for (let i = 0; i < 4; i++) {
     sOrders.push(await placeAndReady(surgeActors.customers[i], kSurge, sLat + 0.004, sLng + 0.004));
 }
-await sleep(500);
-await req('POST', `/api/riders/${rNear.id}/location`, rNear, { lat: sLat + 0.001, lng: sLng });   // ~0.11 km, cap 1
-await req('POST', `/api/riders/${rFarMulti.id}/location`, rFarMulti, { lat: sLat + 0.008, lng: sLng }); // ~0.89 km, cap 3
+for (const id of sOrders) await waitForRetry(id);
+for (const [rider, offset] of [[rNear, 0.001], [rFarMulti, 0.008]]) {
+    const ping = await req('POST', `/api/riders/${rider.id}/location`, rider, { lat: sLat + offset, lng: sLng });
+    assert.equal(ping.status, 200);
+}
 
 const deadline = Date.now() + 15000;
 let farOffers = 0;
@@ -137,3 +153,32 @@ console.log(JSON.stringify({
     rate_limit_ping_header: '60'
 }));
 assert.equal(firstOfferRider, rFarMulti.id, 'Under surge (demand=4, supply=2), first offer should go to multi-slot rider');
+
+// Start with a paid, published READY order and no online rider in this zone.
+const recovery = (await req('POST', '/api/eval/actors', null, {
+    riders: 1, restaurants: 1, customers: 1, near: { lat: 24, lng: 85 }, rider_capacity: 1
+})).json;
+const [rider] = recovery.riders;
+const [customer] = recovery.customers;
+const waiting = await placeAndReady(customer, recovery.restaurants[0], 24.01, 85.01);
+await waitForRetry(waiting);
+const geo = 'tomato:location:{riders}:geo';
+const cardinality = async () => Number(await docker('compose', 'exec', '-T', 'redis', 'redis-cli', 'zcard', geo));
+assert.ok(await cardinality() > 0);
+await docker('compose', 'stop', 'app');
+await docker('compose', 'restart', 'redis');
+await docker('compose', 'up', '--wait', '--wait-timeout', '150');
+assert.equal(await cardinality(), 0);
+const restored = await req('GET', '/api/orders/' + waiting, customer);
+assert.equal(restored.json.status, 'READY');
+assert.equal(restored.json.payment_status, 'SUCCEEDED');
+assert.equal(restored.json.rider_id, null);
+const ping = await req('POST', '/api/riders/' + rider.id + '/location', rider, { lat: 24, lng: 85 });
+assert.equal(ping.status, 200);
+await acceptFor(rider, waiting);
+for (const status of ['PICKED_UP', 'DELIVERED']) {
+    assert.equal((await req('POST', '/api/orders/' + waiting + '/status', rider, { status })).status, 200);
+}
+assert.equal(await sql(`select count(*) from assignments where order_id='${waiting}' and released_at is not null`), '1');
+assert.equal(await sql(`select active_assignments from riders where id='${rider.id}'`), '0');
+console.log('Redis loss and application restart passed. One recovered delivery, zero occupied slots.');
