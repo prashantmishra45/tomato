@@ -58,10 +58,12 @@ All opt-in via environment variables (disabled by default in `application.yml`, 
 ## 9. Performance evidence & honest trade-offs (1.5 min)
 
 - **85 automated tests pass** (0 failures, 0 errors, 0 skips; GitHub CI green on `af8ffc9`) with real PostgreSQL 16 & Redis 7 Testcontainers.
-- **Live Azure production (`https://tomato-live.indiasouthcentral.cloudapp.azure.com`, 2 vCPU / 4 GiB RAM, `af8ffc9`)**:
-  - 300 orders / 100 riders / 1,700 pings: `74.756 s` submit, `76.344 s` complete (`3.93 orders/s`), `0` errors, `0` sampled lock waiters, `0` invariant violations.
+- **Live Azure production (`https://tomato-live.indiasouthcentral.cloudapp.azure.com`, 2 vCPU / 4 GiB RAM)**:
+  - Latest deployed revision: `9d4678b5d40a3e495c4a3b4c5c11a8a6612c5156` (includes Phase 8 React SPA PR #5 and Phase 8.1 UI hardening PR #6; post-merge CI `52078462472` SUCCESS, `85` backend + `14` frontend tests).
+  - Final Azure smoke on `9d4678b`: **PASSED** (`terminal_eof=true`, `pickup_eta=293`, `moved_eta=36`, `support=RIDER_EN_ROUTE_TO_PICKUP`).
+  - Historical 300-order production benchmark (`af8ffc9`): 300 orders / 100 riders / 1,700 pings: `74.756 s` submit, `76.344 s` complete (`3.93 orders/s`), `0` errors, `0` sampled lock waiters, `0` invariant violations.
   - `READY → offer` p50/p95/p99: `599 / 1,223 / 2,041 ms`; `READY → assignment`: `1,374 / 2,634 / 3,471 ms`; terminal SSE p95: `398 ms`.
-  - Smoke test: Swagger `/docs` reachable, SSE terminal EOF confirmed, ETA `293s → 36s` on movement, AI support `RIDER_EN_ROUTE_TO_PICKUP`, live Groq tool exchange (`calls=1`), health `UP` after restart.
+  - Earlier production smoke (`af8ffc9`): Swagger `/docs` reachable, SSE terminal EOF confirmed, ETA `293s → 36s` on movement, AI support `RIDER_EN_ROUTE_TO_PICKUP`, live Groq tool exchange (`calls=1`), health `UP` after restart.
   - Caveats: production benchmark did not kill a worker mid-run and recorded `max_active_per_rider=1`; Redis AOF enabled without claiming every Redis key survived recreation.
 - **Local Docker Desktop benchmarks**:
   - 300-order / 100-rider (defaults, mid-run `docker kill`): `74.77 s` submit, `76.53 s` complete, `0` errors, `0` sampled lock waiters, `READY → offer` p50/p95/p99 `611 / 1,619 / 4,121 ms`, `READY → assignment` `1,403 / 2,988 / 5,492 ms`, `0` invariant violations.

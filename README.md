@@ -44,18 +44,20 @@ Java 21 · Spring Boot 3.5 · Maven Wrapper · Spring MVC / Security OAuth2 Reso
 - **Swagger UI**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/docs
 - **OpenAPI JSON**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/v3/api-docs
 - **Health check**: https://tomato-live.indiasouthcentral.cloudapp.azure.com/actuator/health
-- **Verified deployed revision**: `af8ffc973d6b7d0f84222a261a8bd0f74953ef04` (`feature/phase-7-deployment`, PR #4)
+- **Verified production revision**: `9d4678b5d40a3e495c4a3b4c5c11a8a6612c5156` (includes Phase 8 React frontend PR #5 and Phase 8.1 UI hardening PR #6; 300-order Azure benchmark originally recorded at `af8ffc973d6b7d0f84222a261a8bd0f74953ef04`)
+- **Final production smoke (`9d4678b`)**: PASSED — `terminal_eof=true`, `pickup_eta=293`, `moved_eta=36`, `support=RIDER_EN_ROUTE_TO_PICKUP`.
 - **Host**: Azure Ubuntu 24.04 VM (`2` vCPU, `4` GiB RAM), Docker Compose ([compose.production.yml](compose.production.yml)) running Spring Boot, PostgreSQL 16, Redis 7 (`noeviction`, AOF enabled), and Caddy HTTPS ([Caddyfile](Caddyfile)). Production env file permissions verified `600 root root`.
 
 See [docs/AZURE.md](docs/AZURE.md) for deployment and operations commands. This is a single-host deployment with a single failure domain. Evaluator provisioning (`POST /api/eval/actors`) was enabled for production verification; keep it enabled only as required for evaluation and disable it afterward. Confirm effective `AI_LOG_LEVEL=INFO` on the running container before final submission.
 
-## Frontend (Phase 8 — React + TypeScript + Caddy same-origin)
+## Frontend (Phases 8 & 8.1 — React + TypeScript + Caddy same-origin)
 
 The `frontend/` app (React 19, strict TypeScript, Vite, Tailwind CSS v4, React Router, Leaflet/OpenStreetMap, Recharts, Vitest) provides role-based portals and engineering showcases without adding a runtime Node process on the Azure VM. [Dockerfile.edge](Dockerfile.edge) builds the static SPA and embeds it in Caddy, while [Caddyfile](Caddyfile) preserves `/api/*`, `/docs`, `/swagger-ui/*`, `/v3/api-docs*`, and `/actuator/health` without SPA fallback interception.
 
 - **Local frontend dev**: `cd frontend && npm ci && npm run dev` (proxies backend routes to `http://127.0.0.1:8080`).
-- **Checks**: `npm run typecheck && npm run lint && npm test && npm run build`.
-- **Pages**: Landing (`/`), Auth (`/auth`), Customer Portal with live `fetch()` SSE & AI support (`/customer`), Restaurant Portal (`/restaurant`), mobile-first Rider Portal (`/rider`), session-scoped Operations Command Center (`/ops`), Engineering Performance Dashboard (`/engineering`), Architecture Explorer (`/architecture`), and guided End-to-End Demo Flow (`/demo`).
+- **Checks**: `npm run typecheck && npm run lint && npm test && npm run build` (**14/14 Vitest tests**, zero production npm vulnerabilities; 5 dev-only advisories under `vitest`/`jsdom`).
+- **Pages**: Landing (`/`), Auth (`/auth` with inline validation & BCrypt UTF-8 checks), Customer Portal with live `fetch()` SSE & grounded AI support (`/customer`), Restaurant Portal (`/restaurant`), mobile-first Rider Portal (`/rider`), session-scoped Operations Command Center (`/ops` persisted per scope in `sessionStorage`, cleared on logout), Engineering Performance Dashboard (`/engineering`), Architecture Explorer (`/architecture`), and guided End-to-End Demo Flow (`/demo` with Rider #1 & Rider #2 switcher).
+- **Phase 8.1 hardening (`9d4678b`)**: Resolved all 8 P1/P2 defects from the live production UI audit (responsive signed-in header at `390`–`1920px`, webhook callout prose flow, scoped `sessionStorage` persistence with logout/account isolation, Rider #2 switcher, hero CTA alignment, chart Y-axis formatting, registration validation, accurate AI support status badges). Verified on isolated Compose E2E with 0 page/console/HTTP errors.
 - **Payment security**: `PAYMENT_WEBHOOK_SECRET` is never exposed to the browser; the UI provides copyable signed CLI commands (`PowerShell` and `Bash/OpenSSL`).
 - **Zero CORS needed**: served same-origin behind Caddy.
 
@@ -184,14 +186,16 @@ All local benchmarks ran on isolated loopback Docker Compose (Windows host, 8 CP
 
 ## Submission checklist
 
-- [x] Repository public/accessible: `https://github.com/prashantmishra45/tomato`
-- [x] Live HTTPS base URL & Swagger `/docs` verified externally
-- [x] Production `.env` file permissions `600 root root`; no secrets committed
-- [x] 85 automated tests & GitHub Actions CI green on deployed revision `af8ffc9`
-- [x] 300-order / 100-rider workload & end-to-end smoke passed in production with live Groq (`calls=1`)
-- [ ] Confirm effective `AI_LOG_LEVEL=INFO` on the running Azure app container
-- [ ] Confirm from original competition rules whether `EVAL_ENABLED=true` must remain on throughout the evaluation window (and disable afterward)
-- [ ] Confirm official submission form fields (repo URL, live URL, walkthrough availability, demo/video if required)
+- [x] Repository accessible: `https://github.com/prashantmishra45/tomato` (default branch `main` at `9d4678b5d40a3e495c4a3b4c5c11a8a6612c5156`)
+- [x] Live HTTPS frontend + backend + Swagger `/docs` verified externally (`9d4678b` smoke: `terminal_eof=true`, `pickup_eta=293`, `moved_eta=36`, `support=RIDER_EN_ROUTE_TO_PICKUP`)
+- [x] Production `.env` file permissions `600 root root`; zero secrets or build artifacts tracked in Git
+- [x] 85 backend tests + 14 frontend tests & GitHub Actions CI green on `9d4678b` (`52078462472`)
+- [x] 300-order / 100-rider Azure workload (`af8ffc9`) and full local Compose E2E (`9d4678b`) passed with 0 invariant violations
+- [x] All 8 confirmed P1/P2 UI QA defects resolved in Phase 8.1 (PR #6)
+- [ ] **Manual check:** Confirm effective `AI_LOG_LEVEL=INFO` on the running Azure app container
+- [ ] **Manual check:** Confirm from competition rules whether `EVAL_ENABLED=true` must remain on for the evaluation period (and disable afterward)
+- [ ] **Manual check:** Rotate temporary Groq dev key if not already rotated before final submission
+- [ ] **Manual check:** Submit official competition form fields (repo URL, live URL, walkthrough/demo video if required) before Dec 27, 2026 11:59 PM IST
 
 ## Known limitations
 
