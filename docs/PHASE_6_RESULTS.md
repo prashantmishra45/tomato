@@ -12,7 +12,7 @@ All runs used isolated Docker Compose stacks bound to `127.0.0.1` with ephemeral
 
 ```powershell
 # Full unit and Testcontainers integration suite (G1 races + bonus suites)
-$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12'
+# Set JAVA_HOME to your JDK 21 installation before running the wrapper.
 .\mvnw.cmd -B -ntp clean verify
 
 # G2 200-order workload (100 moving riders, worker kill mid-run, slow + healthy SSE)

@@ -1,8 +1,13 @@
 # Compiled class file
 *.class
 
-# Log file
+# Generated logs, diagnostics and local tooling
 *.log
+*.hprof
+*.jfr
+node_modules/
+.DS_Store
+Thumbs.db
 
 # BlueJ files
 *.ctxt
@@ -32,3 +37,6 @@ target/
 *.iml
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
