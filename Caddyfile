@@ -1,8 +1,19 @@
 {$PUBLIC_HOST} {
-	# Caddy replaces forwarded client metadata and flushes event streams automatically.
-	reverse_proxy app:8080 {
-		header_up -Forwarded
-		header_up -X-Forwarded-Port
-		header_up -X-Real-IP
+	# Preserve backend API, Swagger/OpenAPI, and health endpoints (never fall back to SPA index.html).
+	@backend path /api /api/* /docs /docs/* /swagger-ui/* /swagger-ui.html /v3/api-docs /v3/api-docs/* /actuator/health
+	handle @backend {
+		# Caddy replaces forwarded client metadata and flushes event streams automatically.
+		reverse_proxy app:8080 {
+			header_up -Forwarded
+			header_up -X-Forwarded-Port
+			header_up -X-Real-IP
+		}
+	}
+
+	# Serve built React SPA assets same-origin with negligible runtime overhead.
+	handle {
+		root * /srv/frontend
+		try_files {path} /index.html
+		file_server
 	}
 }
