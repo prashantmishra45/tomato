@@ -52,6 +52,30 @@ const SUGGESTED_QUESTIONS = [
   'Is a rider assigned and online?',
 ];
 
+export function getSupportHealthBadge(a: Pick<SupportAnswer, 'delay_category' | 'stage_overdue'>): {
+  tone: 'green' | 'amber' | 'red' | 'neutral';
+  label: string;
+} {
+  switch (a.delay_category) {
+    case 'AWAITING_PAYMENT':
+      return { tone: 'amber', label: 'Awaiting payment' };
+    case 'CANCELLED':
+      return { tone: 'red', label: 'Cancelled' };
+    case 'DELIVERED':
+      return { tone: 'green', label: 'Completed' };
+    case 'DISPATCH_FAILURE':
+      return { tone: 'red', label: 'Dispatch issue' };
+    case 'RIDER_OFFLINE':
+      return { tone: 'amber', label: 'Rider offline' };
+    case 'UNKNOWN':
+      return { tone: 'neutral', label: 'Status unknown' };
+    default:
+      return a.stage_overdue
+        ? { tone: 'amber', label: 'Stage overdue' }
+        : { tone: 'green', label: 'On track' };
+  }
+}
+
 export function CustomerPage() {
   return (
     <RoleGate allowed={['CUSTOMER']} portalName="Customer Portal">
@@ -743,30 +767,31 @@ function CustomerWorkspace() {
 
                   {chatHistory.length > 0 && (
                     <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                      {chatHistory.map(({ id, q, a }) => (
-                        <div
-                          key={id}
-                          className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/50 p-3.5 text-xs"
-                        >
-                          <p className="font-medium text-[var(--text)]">Q: {q}</p>
-                          <p className="leading-relaxed text-[var(--text-muted)]">{a.answer}</p>
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                            <Badge tone="brand">{a.delay_category}</Badge>
-                            <Badge tone={a.stage_overdue ? 'amber' : 'green'}>
-                              {a.stage_overdue ? 'Stage overdue' : 'On track'}
-                            </Badge>
-                            {a.eta_seconds !== null && (
-                              <Badge tone="neutral">ETA {formatEta(a.eta_seconds)}</Badge>
-                            )}
-                            {a.remaining_distance_km !== null && (
-                              <Badge tone="neutral">{a.remaining_distance_km} km left</Badge>
-                            )}
-                            <span className="ml-auto font-mono text-[10px] text-[var(--text-subtle)]">
-                              Facts as of {formatTime(a.facts_as_of)}
-                            </span>
+                      {chatHistory.map(({ id, q, a }) => {
+                        const healthBadge = getSupportHealthBadge(a);
+                        return (
+                          <div
+                            key={id}
+                            className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/50 p-3.5 text-xs"
+                          >
+                            <p className="font-medium text-[var(--text)]">Q: {q}</p>
+                            <p className="leading-relaxed text-[var(--text-muted)]">{a.answer}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <Badge tone="neutral">{a.delay_category}</Badge>
+                              <Badge tone={healthBadge.tone}>{healthBadge.label}</Badge>
+                              {a.eta_seconds !== null && (
+                                <Badge tone="neutral">ETA {formatEta(a.eta_seconds)}</Badge>
+                              )}
+                              {a.remaining_distance_km !== null && (
+                                <Badge tone="neutral">{a.remaining_distance_km} km left</Badge>
+                              )}
+                              <span className="ml-auto font-mono text-[10px] text-[var(--text-subtle)]">
+                                Facts as of {formatTime(a.facts_as_of)}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </CardContent>

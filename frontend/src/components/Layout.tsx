@@ -82,49 +82,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text)]">
       <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface)]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-5 min-w-0">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
+          <div className="flex items-center gap-3 xl:gap-4 min-w-0">
             <Link to="/" className="shrink-0" onClick={() => setMobileOpen(false)}>
               <TomatoLogo />
             </Link>
-            <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
+            <nav className="hidden xl:flex items-center gap-0.5 min-w-0" aria-label="Main navigation">
               {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
                 <NavLink
                   key={to}
                   to={to}
                   className={({ isActive }) =>
                     cn(
-                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0',
+                      'inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0',
                       isActive
                         ? 'bg-brand-50 text-brand-700 dark:bg-brand-700/20 dark:text-brand-200'
                         : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
                     )
                   }
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
                   {label}
                 </NavLink>
               ))}
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="hidden sm:block">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block shrink-0">
               <HealthPill />
             </div>
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
             {session ? (
-              <div className="hidden sm:flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
                 <RoleBadge role={session.role} />
-                <span className="font-mono text-[11px] text-[var(--text-subtle)] hidden xl:inline">
+                <span
+                  className="font-mono text-[11px] text-[var(--text-subtle)] hidden 2xl:inline"
+                  title={session.id}
+                >
                   {shortId(session.id)}
                 </span>
                 <Button
@@ -140,7 +143,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </div>
             ) : (
-              <Link to="/auth" className="hidden sm:inline-flex">
+              <Link to="/auth" className="hidden sm:inline-flex shrink-0">
                 <Button size="sm" variant="primary">
                   <LogIn className="h-3.5 w-3.5" />
                   Sign in
@@ -150,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
-              className="lg:hidden flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] cursor-pointer"
+              className="xl:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--text-muted)] cursor-pointer"
               aria-label="Toggle navigation menu"
               onClick={() => setMobileOpen((v) => !v)}
             >
@@ -160,12 +163,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {mobileOpen && (
-          <div className="lg:hidden border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 space-y-2">
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+          <div className="xl:hidden border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
               <HealthPill />
               {session ? (
                 <div className="flex items-center gap-2">
                   <RoleBadge role={session.role} />
+                  <span className="font-mono text-[11px] text-[var(--text-subtle)] hidden sm:inline">
+                    {shortId(session.id)}
+                  </span>
                   <Button
                     size="sm"
                     variant="ghost"
